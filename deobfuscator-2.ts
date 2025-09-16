@@ -3,8 +3,10 @@ import * as walk from "acorn-walk";
 import { parse } from "@typescript-eslint/parser";
 import { generate } from "astring";
 import { analyze } from "eslint-scope";
+import { findVariable } from "eslint-utils";
 import vm from "node:vm";
 import { format } from "prettier";
+import type { Node } from "acorn";
 
 const input = process.argv[2];
 const output = process.argv[3];
@@ -18,12 +20,12 @@ const utils = await fs.readFile("tetrio-utils.js", "utf-8");
 const raw = await fs.readFile(input, "utf-8");
 const ast = parse(raw, {
   sourceType: "module",
-  ecmaVersion: "latest",
+  ecmaVersion: 2020,
 });
 
 const scopeManager = analyze(ast as any, {
-  ecmaVersion: 2020,
   sourceType: "module",
+  ecmaVersion: 2020,
 });
 
 const context: any = {
@@ -37,8 +39,12 @@ const context: any = {
   clearInterval: clearInterval,
   localStorage: {
     items: new Map<string, string>(),
-    getItem: (key: string) => tetrio.localStorage.items.get(key),
-    setItem: (key: string, value: string) => tetrio.localStorage.items.set(key, value),
+    getItem(key: string) {
+      return this.items.get(key);
+    },
+    setItem(key: string, value: string) {
+      return this.items.set(key, value);
+    },
   },
   addEventListener: () => {},
   document: { createElement: () => ({}) },
@@ -55,46 +61,82 @@ vm.createContext(context);
 // step 1: run the file to get all top-level declarations
 vm.runInContext(utils + raw, context);
 
-process.exit(0);
+const nodeAncestryMap = new Map<number, Node[]>();
+
+let nextID = 0;
+
+walk.fullAncestor(ast as any, (node, state, ancestors) => {
+  const id = nextID++;
+  (node as any)._id = id;
+  nodeAncestryMap.set(id, [...ancestors]);
+});
 
 function evalNode(node: any): any {
-  if (node.type === "CallExpression" && node.arguments.length === 5) {
+  if (node.type === "CallExpression") {
     const calleeName = node.callee.name;
-    if (!calleeName || !(calleeName in context)) return undefined;
+    let customContext = vm.createContext(Object.assign({}, context));
+    if (!calleeName) return undefined;
+    const scope = [node, ...nodeAncestryMap.get((node as any)._id)!]
+      .map((n) => scopeManager.acquire(n, true))
+      .find((s) => s);
+    const def = findVariable(scope!, node.callee);
+
+    vm.runInContext(def!.defs[0].node ? generate(def!.defs[0].node) : "", customContext);
+
     const args = node.arguments.map((a: any) => {
       const val = evalNode(a);
       return val !== undefined ? JSON.stringify(val) : generate(a);
     });
-    return vm.runInContext(`${calleeName}(${args.join(",")})`, context);
+    console.log("eval", `${calleeName}(${args.join(",")})`);
+    return vm.runInContext(`${calleeName}(${args.join(",")})`, customContext);
   } else if (node.type === "Identifier") {
-    if (node.name in context) return vm.runInContext(node.name, context);
+    console.log("identifier", node.name);
+    let customContext = vm.createContext(Object.assign({}, context));
+    const scope = [node, ...nodeAncestryMap.get((node as any)._id)!]
+      .map((n) => scopeManager.acquire(n, true))
+      .find((s) => s);
+    const def = findVariable(scope!, node);
+
+    console.log(
+      "eval identifier",
+      node.name,
+      "from",
+      def?.defs[0]?.node ? generate(def!.defs[0].node) : "unknown"
+    );
+
+    vm.runInContext(def!.defs[0].node ? generate(def!.defs[0].node) : "", customContext);
+    return vm.runInContext(node.name, customContext);
   } else if (node.type === "Literal") {
+    console.log("literal", node.value);
     return node.value;
   }
-  return undefined;
+  throw new Error("unknown node type " + node.type);
 }
+
+// step 2: get rid of all the top level obfuscation
 
 walk.simple(ast as any, {
   CallExpression(node) {
     if (!node.callee || !node.arguments) return;
     if (node.arguments.length !== 5) return;
+    if (!node.arguments.every((a) => a.type === "Literal" || a.type === "Identifier"))
+      return;
 
-    const calleeName = (node.callee as any).name;
+    console.log("found candidate", generate(node));
 
-    try {
-      const result = evalNode(node);
-      if (result !== undefined) {
-        node.type = "Literal" as any;
-        (node as any).value = result as any;
-        delete (node as any).callee;
-        delete (node as any).arguments;
-      } else {
-        console.log("fail", calleeName);
-      }
-    } catch (e) {
-      console.error(e);
-      console.log("fail", calleeName);
+    const val = evalNode(node);
+    if (typeof val !== "string") {
+      console.log("  not a string result", val);
+      return;
     }
+
+    console.log(val);
+
+    Object.assign(node, {
+      type: "Literal",
+      value: val,
+      raw: JSON.stringify(val),
+    });
   },
 });
 
