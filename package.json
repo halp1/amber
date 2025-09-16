@@ -1,0 +1,20 @@
+{
+  "name": "teto-worlds",
+  "module": "index.ts",
+  "private": true,
+  "devDependencies": {
+    "@types/bun": "latest"
+  },
+  "peerDependencies": {
+    "typescript": "^5"
+  },
+  "dependencies": {
+    "@types/eslint-scope": "^8.3.2",
+    "@typescript-eslint/parser": "^8.44.0",
+    "acorn": "^8.15.0",
+    "acorn-walk": "^8.3.4",
+    "astring": "^1.9.0",
+    "eslint-scope": "^8.4.0",
+    "prettier": "^3.6.2"
+  }
+}
