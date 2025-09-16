@@ -86,7 +86,7 @@ counterBody =
 
 const engineStart = input.search(
   new RegExp(
-    `class [A-Za-z]{1} extends ${parentName}\\{\\s*static init\\(\\)\\{this\\.ROTATION_LEFT=1`
+    `class [A-Za-z$]{1} extends ${parentName}\\{\\s*static init\\(\\)\\{this\\.ROTATION_LEFT=1`
   )
 );
 const engineName = input.slice(
@@ -94,14 +94,13 @@ const engineName = input.slice(
   engineStart + "class ".length + 1
 );
 const engineEnd = trace(input, engineStart + "class H extends k{static init(){".length);
-console.log(engineStart, engineName, engineEnd)
 const engineBody = input.slice(engineStart, engineEnd) + "}" + engineName + ".init();";
 
 const constantsStart = input.indexOf("={minotypes:") - 7;
 const constantsEnd = trace(input, constantsStart + "const w={minotypes:".length);
 const constantsBody = input.slice(constantsStart, constantsEnd) + ";";
 
-const cacheBody = `function b(e){const t=Object.prototype.toString.call(e);return b.cached[t]?b.cached[t]:(b.cached[t] = t.substring(8, t.length - 1).toLowerCase());}b.cached={};`;
+const cacheBody = `function x(e){const t=Object.prototype.toString.call(e);return x.cached[t]?x.cached[t]:(x.cached[t]=t.substring(8,t.length-1).toLowerCase());}x.cached={};`;
 
 const versionString = "version:{default:";
 const versionStart = input.indexOf(versionString, mainStart);
@@ -112,7 +111,7 @@ const versionVar =
     versionStart + versionString.length + 1
   ) +
   "=11;";
-	
+
 const version2String = 'gameModes:{"40l":{version:';
 const version2Start = input.indexOf(version2String);
 const version2Var =
@@ -147,61 +146,59 @@ const utils =
   engineBody +
   mainBody;
 
-// const res = await format(content, {
-//   parser: "typescript",
-//   arrowParens: "always",
-//   bracketSpacing: true,
-//   endOfLine: "lf",
-//   htmlWhitespaceSensitivity: "css",
-//   insertPragma: false,
-//   singleAttributePerLine: false,
-//   bracketSameLine: false,
-//   jsxBracketSameLine: false,
-//   jsxSingleQuote: false,
-//   printWidth: 90,
-//   proseWrap: "preserve",
-//   quoteProps: "as-needed",
-//   requirePragma: false,
-//   semi: true,
-//   singleQuote: false,
-//   tabWidth: 2,
-//   trailingComma: "es5",
-//   useTabs: false,
-//   embeddedLanguageFormatting: "auto",
-//   vueIndentScriptAndStyle: false,
-//   experimentalTernaries: false,
-// });
+const res = await format(content, {
+  parser: "typescript",
+  arrowParens: "always",
+  bracketSpacing: true,
+  endOfLine: "lf",
+  htmlWhitespaceSensitivity: "css",
+  insertPragma: false,
+  singleAttributePerLine: false,
+  bracketSameLine: false,
+  jsxBracketSameLine: false,
+  jsxSingleQuote: false,
+  printWidth: 90,
+  proseWrap: "preserve",
+  quoteProps: "as-needed",
+  requirePragma: false,
+  semi: true,
+  singleQuote: false,
+  tabWidth: 2,
+  trailingComma: "es5",
+  useTabs: false,
+  embeddedLanguageFormatting: "auto",
+  vueIndentScriptAndStyle: false,
+  experimentalTernaries: false,
+});
 
-// await fs.writeFile("amadeus.js", res, "utf-8");
+await fs.writeFile("amadeus.js", res, "utf-8");
 
-// console.log('wrote amadeus.js');
-console.log(utils.slice(0, 100));
-console.log('engine', engineBody)
+console.log("wrote amadeus.js");
 
-// const utilsRes = await format(utils, {
-//   parser: "typescript",
-//   arrowParens: "always",
-//   bracketSpacing: true,
-//   endOfLine: "lf",
-//   htmlWhitespaceSensitivity: "css",
-//   insertPragma: false,
-//   singleAttributePerLine: false,
-//   bracketSameLine: false,
-//   jsxBracketSameLine: false,
-//   jsxSingleQuote: false,
-//   printWidth: 90,
-//   proseWrap: "preserve",
-//   quoteProps: "as-needed",
-//   requirePragma: false,
-//   semi: true,
-//   singleQuote: false,
-//   tabWidth: 2,
-//   trailingComma: "es5",
-//   useTabs: false,
-//   embeddedLanguageFormatting: "auto",
-//   vueIndentScriptAndStyle: false,
-//   experimentalTernaries: false,
-// });
-await fs.writeFile("tetrio-utils.js", utils, "utf-8");
+const utilsRes = await format(utils, {
+  parser: "typescript",
+  arrowParens: "always",
+  bracketSpacing: true,
+  endOfLine: "lf",
+  htmlWhitespaceSensitivity: "css",
+  insertPragma: false,
+  singleAttributePerLine: false,
+  bracketSameLine: false,
+  jsxBracketSameLine: false,
+  jsxSingleQuote: false,
+  printWidth: 90,
+  proseWrap: "preserve",
+  quoteProps: "as-needed",
+  requirePragma: false,
+  semi: true,
+  singleQuote: false,
+  tabWidth: 2,
+  trailingComma: "es5",
+  useTabs: false,
+  embeddedLanguageFormatting: "auto",
+  vueIndentScriptAndStyle: false,
+  experimentalTernaries: false,
+});
+await fs.writeFile("tetrio-utils.js", utilsRes, "utf-8");
 
-console.log('wrote tetrio-utils.js');
+console.log("wrote tetrio-utils.js");

@@ -14,6 +14,7 @@ if (!input || !output) {
   process.exit(1);
 }
 
+const utils = await fs.readFile("tetrio-utils.js", "utf-8");
 const raw = await fs.readFile(input, "utf-8");
 const ast = parse(raw, {
   sourceType: "module",
@@ -25,11 +26,36 @@ const scopeManager = analyze(ast as any, {
   sourceType: "module",
 });
 
-const context: any = {};
+const context: any = {
+  Buffer,
+  console,
+  performance,
+  Response,
+  setTimeout: setTimeout,
+  clearTimeout: clearTimeout,
+  setInterval: setInterval,
+  clearInterval: clearInterval,
+  localStorage: {
+    items: new Map<string, string>(),
+    getItem: (key: string) => tetrio.localStorage.items.get(key),
+    setItem: (key: string, value: string) => tetrio.localStorage.items.set(key, value),
+  },
+  addEventListener: () => {},
+  document: { createElement: () => ({}) },
+};
+
+context.window = context;
+context.self = context;
+context.global = context;
+context.globalThis = context;
+context.tetrio = context;
+
 vm.createContext(context);
 
 // step 1: run the file to get all top-level declarations
-vm.runInContext(raw, context);
+vm.runInContext(utils + raw, context);
+
+process.exit(0);
 
 function evalNode(node: any): any {
   if (node.type === "CallExpression" && node.arguments.length === 5) {
@@ -98,4 +124,3 @@ const formatted = await format(result, {
   experimentalTernaries: false,
 });
 await fs.writeFile(output, formatted, "utf-8");
-
