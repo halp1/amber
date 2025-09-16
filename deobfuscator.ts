@@ -7,7 +7,7 @@ import vm from "node:vm";
 import { format } from "prettier";
 
 const input = process.argv[2];
-const output = process.argv[3];
+export const output = process.argv[3];
 
 if (!input || !output) {
   console.error("missing input or output");
@@ -15,7 +15,7 @@ if (!input || !output) {
 }
 
 const raw = await fs.readFile(input, "utf-8");
-const ast = parse(raw, {
+export const ast = parse(raw, {
   sourceType: "module",
   ecmaVersion: "latest",
 });
@@ -25,55 +25,24 @@ const scopeManager = analyze(ast as any, {
   sourceType: "module",
 });
 
-const context: any = {};
+export const context: any = {};
 vm.createContext(context);
 
-const allFunctions: Record<string, any[]> = {};
+const topLevelDeclarations: Record<string, any[]> = {};
 const allObjects: Record<string, any> = {};
-const nonPureFunctions = new Set(["wriggle"]);
-let initializationIIFE: any = null;
+export const nonPureFunctions = new Set(["We"]);
 
-scopeManager.scopes.forEach((scope) => {
-  scope.variables.forEach((v) => {
-    if (!allFunctions[v.name]) allFunctions[v.name] = [];
-		if (!allObjects[v.name]) allObjects[v.name] = [];
-    v.defs.forEach((def) => {
-      if (
-        def.node.type === "FunctionDeclaration" ||
-        (def.node.type === "VariableDeclarator" &&
-          def.node.init &&
-          (def.node.init.type === "FunctionExpression" ||
-            def.node.init.type === "ArrowFunctionExpression"))
-      ) {
-        allFunctions[v.name].push(def.node);
-      }
-			
-      if (
-        def.node.type === "VariableDeclarator" &&
-        def.node.init &&
-        def.node.init.type === "ObjectExpression"
-      ) {
-        allObjects[v.name].push(def.node);
-      }
-    });
-  });
-});
-
-(ast as any).body.forEach((node: any, index: number, arr: any[]) => {
-  if (
-    node.type === "ExpressionStatement" &&
-    node.expression.type === "CallExpression" &&
-    node.expression.callee.type === "FunctionExpression"
-  ) {
-    initializationIIFE = generate(node.expression);
-    arr[index] = { type: "EmptyStatement" };
-  }
+ast.body.forEach(node => {
+	if (node.type === "FunctionDeclaration") {
+		allFunctions[node.id.name] = allFunctions[node.id.name] || [];
+		allFunctions[node.id.name].push(node);
+	}
 });
 
 
 scopeManager.scopes.forEach((scope) => {
-  scope.variables.forEach((v) => {
-    v.defs.forEach((def) => {
+	scope.variables.forEach((v) => {
+		v.defs.forEach((def) => {
       try {
         if (def.node.type === "VariableDeclarator" && def.node.init) {
           const name = v.name;
@@ -87,26 +56,17 @@ scopeManager.scopes.forEach((scope) => {
 });
 
 for (const fnName in allFunctions) {
-  allFunctions[fnName].forEach((fnNode) => {
-    try {
-      const fnCode =
-        fnNode.type === "FunctionDeclaration"
-          ? generate(fnNode)
-          : `const ${fnName} = ${generate((fnNode as any).init)};`;
+	console.log(fnName, allFunctions[fnName].length);
+	allFunctions[fnName].forEach((fnNode) => {
+		try {
+			const fnCode =
+			fnNode.type === "FunctionDeclaration"
+			? generate(fnNode)
+			: `const ${fnName} = ${generate((fnNode as any).init)};`;
       vm.runInContext(fnCode, context);
     } catch {}
   });
 }
-
-if (initializationIIFE) {
-  try {
-    vm.runInContext(initializationIIFE, context);
-  } catch (e) {
-    console.error("Initialization IIFE failed", e);
-  }
-}
-
-// process.exit(0);
 
 function evalNode(node: any): any {
   if (node.type === "CallExpression" && node.arguments.length === 5) {
@@ -288,6 +248,5 @@ const formatted = await format(result, {
   embeddedLanguageFormatting: "auto",
   vueIndentScriptAndStyle: false,
   experimentalTernaries: false,
-  filepath: "/home/halp/teto-worlds/deobfuscator.ts",
 });
 await fs.writeFile(output, formatted, "utf-8");
