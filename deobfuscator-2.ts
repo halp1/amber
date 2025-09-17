@@ -6,6 +6,7 @@ import { analyze } from "eslint-scope";
 import { findVariable } from "eslint-utils";
 import vm, { type Context } from "node:vm";
 import { format } from "prettier";
+import prettierSync from "@prettier/sync";
 import type {
   CallExpression,
   Expression,
@@ -83,28 +84,35 @@ walk.fullAncestor(ast as any, (node, state, ancestors) => {
   nodeAncestryMap.set(id, [...ancestors]);
 });
 
+const grabScope = (node: Node) =>
+  [node, ...nodeAncestryMap.get((node as any)._id)!]
+    .map((n) => scopeManager.acquire(n as any, true))
+    .find((s) => s);
+
 function bringFunctionInScope(node: FunctionDeclaration) {
   const params = node.params as Identifier[];
 
-  let scopingCode = `var ${node.id.name} = (() => {\n`;
+  // core idea: create an IIFE that defines all the variables we need in scope and returns the function definition. Do this recursively
+  let scopingCode = `${node.id.name} = (() => {\n`;
 
   walk.simple(node.body, {
     Identifier(idNode) {
+      // skip if its a recursive call or a parameter
       if (idNode.name === node.id?.name) return;
       if (params.some((a) => a.type === "Identifier" && a.name === idNode.name)) return;
-      const scope = [idNode, ...nodeAncestryMap.get((node as any)._id)!]
-        .map((n) => scopeManager.acquire(n as any, true))
-        .find((s) => s);
+      const scope = grabScope(idNode);
       const def = findVariable(scope!, idNode);
 
-      if ((def?.defs?.[0]?.node as Node)?.type === "FunctionDeclaration") {
-        if (scope?.upper === scopeManager.globalScope) return;
-        const n = def?.defs?.[0]?.node as FunctionDeclaration;
-        scopingCode += n.id.name + " = ";
-        scopingCode += bringFunctionInScope(n) + "\n";
+      // global scope things are already defined
+      const defNode = def?.defs?.[0]?.node as Node;
+      if (!defNode) return;
+      if (nodeAncestryMap.get((defNode as any)._id)?.length === 2) return;
+
+      if (defNode.type === "FunctionDeclaration") {
+				// recursion!
+        scopingCode += bringFunctionInScope(defNode as FunctionDeclaration) + "\n";
       } else {
-        console.log(idNode.type, generate(idNode));
-        scopingCode += def?.defs?.[0]?.node ? generate(def.defs[0].node) + ";\n" : "";
+        scopingCode += generate(defNode) + ";\n";
       }
     },
   });
@@ -116,55 +124,58 @@ function bringFunctionInScope(node: FunctionDeclaration) {
 }
 
 function evalCall(node: CallExpression) {
-  if (node.type === "CallExpression") {
-    const callee = node.callee as Identifier;
-    const customContext = vm.createContext(Object.assign({}, context));
-    if (!callee.name) return undefined;
+  const callee = node.callee as Identifier;
 
-    let definitions: string[] = [];
+  // custom context for this call, will hold variables and outermost function definition
+  const customContext = vm.createContext(Object.assign({}, context));
+  if (!callee.name) return undefined;
 
-    const define = (node: Identifier) => {
-      const scope = [node, ...nodeAncestryMap.get((node as any)._id)!]
-        .map((n) => scopeManager.acquire(n as any, true))
-        .find((s) => s);
-      const def = findVariable(scope!, node);
+  let definitions: string[] = [];
 
-      const defNode = def?.defs?.[0]?.node;
-      if (defNode) {
-        definitions.push(generate(defNode));
-      }
-    };
+  /** adds a variable to the list of definitions. e.x. If we have s(y, 0, 0, 915) we need `y` */
+  const define = (node: Identifier) => {
+    const scope = grabScope(node);
+    const def = findVariable(scope!, node);
 
-    node.arguments.forEach((node) => {
-      walk.simple(node, {
-        Identifier(node) {
-          define(node);
-        },
-      });
-    });
-
-    const scope = [node, ...nodeAncestryMap.get((node as any)._id)!]
-      .map((n) => scopeManager.acquire(n as any, true))
-      .find((s) => s);
-    const def = findVariable(scope!, node.callee as Identifier);
-
-    const defNode = def?.defs[0]?.node as FunctionDeclaration;
-
+    const defNode = def?.defs?.[0]?.node;
     if (defNode) {
-      if (defNode.params.length !== 5) return false;
-      const scopingCode = bringFunctionInScope(defNode);
-      console.log(scopingCode);
-      vm.runInContext(scopingCode, customContext);
+      definitions.push(generate(defNode));
     }
+  };
 
-    vm.runInContext(definitions.join(";\n"), customContext);
+	// make sure we have the vars we need
+  node.arguments.forEach((node) => {
+    // use a walk in case we encounter a unary expression, etc
+    walk.simple(node, {
+      Identifier(node) {
+        define(node);
+      },
+    });
+  });
 
-    return vm.runInContext(generate(node), customContext);
+  const scope = grabScope(node);
+  const def = findVariable(scope!, node.callee as Identifier);
+
+  const defNode = def?.defs[0]?.node as FunctionDeclaration;
+
+  let raw = "";
+
+  // start recursively pulling in function definitions
+  if (defNode) {
+    if (defNode.params.length !== 5) return false;
+    const scopingCode = bringFunctionInScope(defNode);
+
+    raw = scopingCode;
   }
-  throw new Error("unknown node type " + node.type);
-}
-// step 2: get rid of all the top level obfuscation
 
+  raw += "\n" + definitions.join(";\n");
+  raw += `\n${generate(node)};`;
+  console.log(prettierSync.format(raw, { parser: "typescript" }));
+
+  return vm.runInContext(raw, customContext);
+}
+
+// step 2: get rid of all the top level obfuscation
 try {
   let hits = 0;
 
