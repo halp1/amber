@@ -6,7 +6,15 @@ import { analyze } from "eslint-scope";
 import { findVariable } from "eslint-utils";
 import vm, { type Context } from "node:vm";
 import { format } from "prettier";
-import type { FunctionDeclaration, Node } from "acorn";
+import type {
+  CallExpression,
+  Expression,
+  FunctionDeclaration,
+  Identifier,
+  Node,
+  Super,
+} from "acorn";
+import { error } from "node:console";
 
 const input = process.argv[2];
 const output = process.argv[3];
@@ -17,7 +25,9 @@ if (!input || !output) {
 }
 
 const utils = await fs.readFile("tetrio-utils.js", "utf-8");
-const raw = await fs.readFile(input, "utf-8");
+const raw = (await fs.readFile(input, "utf-8"))
+  .replaceAll("!0", "true")
+  .replaceAll("!1", "false");
 
 const ast = parse(raw, {
   sourceType: "module",
@@ -73,106 +83,108 @@ walk.fullAncestor(ast as any, (node, state, ancestors) => {
   nodeAncestryMap.set(id, [...ancestors]);
 });
 
-function evalNode(node: any, _context?: Context): any {
+function bringFunctionInScope(node: FunctionDeclaration) {
+  const params = node.params as Identifier[];
+
+  let scopingCode = `var ${node.id.name} = (() => {\n`;
+
+  walk.simple(node.body, {
+    Identifier(idNode) {
+      if (idNode.name === node.id?.name) return;
+      if (params.some((a) => a.type === "Identifier" && a.name === idNode.name)) return;
+      const scope = [idNode, ...nodeAncestryMap.get((node as any)._id)!]
+        .map((n) => scopeManager.acquire(n as any, true))
+        .find((s) => s);
+      const def = findVariable(scope!, idNode);
+
+      if ((def?.defs?.[0]?.node as Node)?.type === "FunctionDeclaration") {
+        if (scope?.upper === scopeManager.globalScope) return;
+        const n = def?.defs?.[0]?.node as FunctionDeclaration;
+        scopingCode += n.id.name + " = ";
+        scopingCode += bringFunctionInScope(n) + "\n";
+      } else {
+        console.log(idNode.type, generate(idNode));
+        scopingCode += def?.defs?.[0]?.node ? generate(def.defs[0].node) + ";\n" : "";
+      }
+    },
+  });
+
+  scopingCode += "return " + generate(node);
+  scopingCode += `\n})();\n`;
+
+  return scopingCode;
+}
+
+function evalCall(node: CallExpression) {
   if (node.type === "CallExpression") {
-    const calleeName = node.callee.name;
-    let customContext = _context ?? vm.createContext(Object.assign({}, context));
-    if (!calleeName) return undefined;
-    const scope = [node, ...nodeAncestryMap.get((node as any)._id)!]
-      .map((n) => scopeManager.acquire(n, true))
-      .find((s) => s);
-    const def = findVariable(scope!, node.callee);
+    const callee = node.callee as Identifier;
+    const customContext = vm.createContext(Object.assign({}, context));
+    if (!callee.name) return undefined;
 
-    const defNode = def?.defs[0]?.node;
-    if (defNode) {
-      if ((defNode as FunctionDeclaration).params?.length !== 5) return false;
+    let definitions: string[] = [];
 
-      const functionBody = (defNode as FunctionDeclaration).body;
-      walk.simple(functionBody, {
-        Identifier(idNode) {
-          if (idNode.name === calleeName) return;
-          if (
-            (defNode as FunctionDeclaration).params.some(
-              (a) => a.type === "Identifier" && a.name === idNode.name
-            )
-          )
-            return;
-          evalNode(idNode, customContext);
+    const define = (node: Identifier) => {
+      const scope = [node, ...nodeAncestryMap.get((node as any)._id)!]
+        .map((n) => scopeManager.acquire(n as any, true))
+        .find((s) => s);
+      const def = findVariable(scope!, node);
+
+      const defNode = def?.defs?.[0]?.node;
+      if (defNode) {
+        definitions.push(generate(defNode));
+      }
+    };
+
+    node.arguments.forEach((node) => {
+      walk.simple(node, {
+        Identifier(node) {
+          define(node);
         },
       });
+    });
+
+    const scope = [node, ...nodeAncestryMap.get((node as any)._id)!]
+      .map((n) => scopeManager.acquire(n as any, true))
+      .find((s) => s);
+    const def = findVariable(scope!, node.callee as Identifier);
+
+    const defNode = def?.defs[0]?.node as FunctionDeclaration;
+
+    if (defNode) {
+      if (defNode.params.length !== 5) return false;
+      const scopingCode = bringFunctionInScope(defNode);
+      console.log(scopingCode);
+      vm.runInContext(scopingCode, customContext);
     }
 
-    vm.runInContext(
-      def?.defs?.[0]?.node ? generate(def!.defs[0].node) : "",
-      customContext
-    );
+    vm.runInContext(definitions.join(";\n"), customContext);
 
-    const args = node.arguments.map((a: any) => {
-      const val = evalNode(a);
-      return val !== undefined ? JSON.stringify(val) : generate(a);
-    });
-    console.log("eval", `${calleeName}(${args.join(",")})`);
-    return vm.runInContext(`${calleeName}(${args.join(",")})`, customContext);
-  } else if (node.type === "Identifier") {
-    console.log("identifier", node.name);
-    let customContext = _context ?? vm.createContext(Object.assign({}, context));
-    const scope = [node, ...nodeAncestryMap.get((node as any)._id)!]
-      .map((n) => scopeManager.acquire(n, true))
-      .find((s) => s);
-    const def = findVariable(scope!, node);
-
-		if ((def?.defs?.[0]?.node as Node)?.type === "FunctionDeclaration") {
-			const defNode = def?.defs[0]?.node;
-      if (defNode) {
-        if ((defNode as FunctionDeclaration).params?.length !== 5) return false;
-
-        const functionBody = (defNode as FunctionDeclaration).body;
-        walk.simple(functionBody, {
-          Identifier(idNode) {
-            if (idNode.name === node.name) return;
-            if (
-              (defNode as FunctionDeclaration).params.some(
-                (a) => a.type === "Identifier" && a.name === idNode.name
-              )
-            )
-              return;
-            evalNode(idNode, customContext);
-          },
-        });
-      }
-		}
-
-    console.log(
-      "eval identifier",
-      node.name,
-      "from",
-      def?.defs[0]?.node ? generate(def!.defs[0].node) : "unknown"
-    );
-
-    vm.runInContext(def!.defs[0].node ? generate(def!.defs[0].node) : "", customContext);
-    return vm.runInContext(node.name, customContext);
-  } else if (node.type === "Literal") {
-    console.log("literal", node.value);
-    return node.value;
+    return vm.runInContext(generate(node), customContext);
   }
   throw new Error("unknown node type " + node.type);
 }
-
 // step 2: get rid of all the top level obfuscation
 
-export try {
-	let hits = 0;
+try {
+  let hits = 0;
 
   walk.simple(ast as any, {
     CallExpression(node) {
       if (!node.callee || !node.arguments) return;
       if (node.arguments.length < 1) return;
-      if (!node.arguments.every((a) => a.type === "Literal" || a.type === "Identifier"))
+      if (
+        !node.arguments.every(
+          (a) =>
+            a.type === "Literal" ||
+            a.type === "Identifier" ||
+            a.type === "UnaryExpression"
+        )
+      )
         return;
 
       console.log("found candidate", generate(node));
 
-      const val = evalNode(node);
+      const val = evalCall(node);
       if (val === false) return;
       if (
         typeof val !== "string" &&
@@ -184,7 +196,7 @@ export try {
       }
 
       console.log(val);
-			console.log(++hits);
+      console.log(++hits);
 
       Object.assign(node, {
         type: "Literal",

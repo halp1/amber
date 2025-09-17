@@ -2,4 +2,4 @@
 
 set -e
 
-bun deobfuscator-3.ts amadeus.js amadeus.deobf.js
+bun deobfuscator-2.ts amadeus.js amadeus.deobf.js

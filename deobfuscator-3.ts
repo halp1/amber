@@ -1,6 +1,6 @@
 // this is so cursed and kind of doesn't work, scrapping for now
 
-process.exit(0);
+// process.exit(0);
 
 import fs from "node:fs/promises";
 import * as walk from "acorn-walk";
