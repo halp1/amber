@@ -6,7 +6,7 @@ import { analyze } from "eslint-scope";
 import { findVariable } from "eslint-utils";
 import vm, { type Context } from "node:vm";
 import { format } from "prettier";
-import type { CallExpression, FunctionDeclaration, Node, ReturnStatement } from "acorn";
+import type { FunctionDeclaration, Node } from "acorn";
 
 const input = process.argv[2];
 const output = process.argv[3];
@@ -18,14 +18,15 @@ if (!input || !output) {
 
 const utils = await fs.readFile("tetrio-utils.js", "utf-8");
 const raw = await fs.readFile(input, "utf-8");
+
 const ast = parse(raw, {
   sourceType: "module",
-  ecmaVersion: 2020,
+  ecmaVersion: 2022,
 });
 
 const scopeManager = analyze(ast as any, {
   sourceType: "module",
-  ecmaVersion: 2020,
+  ecmaVersion: 2022,
 });
 
 const context: any = {
@@ -61,6 +62,7 @@ vm.createContext(context);
 // step 1: run the file to get all top-level declarations
 vm.runInContext(utils + raw, context);
 
+// step 2: build an ancestry map so we have the ancestors for every node
 const nodeAncestryMap = new Map<number, Node[]>();
 
 let nextID = 0;
@@ -82,22 +84,28 @@ function evalNode(node: any, _context?: Context): any {
     const def = findVariable(scope!, node.callee);
 
     const defNode = def?.defs[0]?.node;
+    if (defNode) {
+      if ((defNode as FunctionDeclaration).params?.length !== 5) return false;
 
-    const functionBody = (defNode as FunctionDeclaration).body;
-    walk.simple(functionBody, {
-      Identifier(idNode) {
-        if (idNode.name === calleeName) return;
-        if (
-          (defNode as FunctionDeclaration).params.some(
-            (a) => a.type === "Identifier" && a.name === idNode.name
+      const functionBody = (defNode as FunctionDeclaration).body;
+      walk.simple(functionBody, {
+        Identifier(idNode) {
+          if (idNode.name === calleeName) return;
+          if (
+            (defNode as FunctionDeclaration).params.some(
+              (a) => a.type === "Identifier" && a.name === idNode.name
+            )
           )
-        )
-          return;
-        evalNode(idNode, customContext);
-      },
-    });
+            return;
+          evalNode(idNode, customContext);
+        },
+      });
+    }
 
-    vm.runInContext(def!.defs[0].node ? generate(def!.defs[0].node) : "", customContext);
+    vm.runInContext(
+      def?.defs?.[0]?.node ? generate(def!.defs[0].node) : "",
+      customContext
+    );
 
     const args = node.arguments.map((a: any) => {
       const val = evalNode(a);
@@ -113,12 +121,33 @@ function evalNode(node: any, _context?: Context): any {
       .find((s) => s);
     const def = findVariable(scope!, node);
 
-    // console.log(
-    //   "eval identifier",
-    //   node.name,
-    //   "from",
-    //   def?.defs[0]?.node ? generate(def!.defs[0].node) : "unknown"
-    // );
+		if ((def?.defs?.[0]?.node as Node)?.type === "FunctionDeclaration") {
+			const defNode = def?.defs[0]?.node;
+      if (defNode) {
+        if ((defNode as FunctionDeclaration).params?.length !== 5) return false;
+
+        const functionBody = (defNode as FunctionDeclaration).body;
+        walk.simple(functionBody, {
+          Identifier(idNode) {
+            if (idNode.name === node.name) return;
+            if (
+              (defNode as FunctionDeclaration).params.some(
+                (a) => a.type === "Identifier" && a.name === idNode.name
+              )
+            )
+              return;
+            evalNode(idNode, customContext);
+          },
+        });
+      }
+		}
+
+    console.log(
+      "eval identifier",
+      node.name,
+      "from",
+      def?.defs[0]?.node ? generate(def!.defs[0].node) : "unknown"
+    );
 
     vm.runInContext(def!.defs[0].node ? generate(def!.defs[0].node) : "", customContext);
     return vm.runInContext(node.name, customContext);
@@ -132,22 +161,30 @@ function evalNode(node: any, _context?: Context): any {
 // step 2: get rid of all the top level obfuscation
 
 try {
+	let hits = 0;
+
   walk.simple(ast as any, {
     CallExpression(node) {
       if (!node.callee || !node.arguments) return;
-      if (node.arguments.length !== 5) return;
+      if (node.arguments.length < 1) return;
       if (!node.arguments.every((a) => a.type === "Literal" || a.type === "Identifier"))
         return;
 
       console.log("found candidate", generate(node));
 
       const val = evalNode(node);
-      if (typeof val !== "string") {
-        console.log("  not a string result", val);
+      if (val === false) return;
+      if (
+        typeof val !== "string" &&
+        typeof val !== "number" &&
+        typeof val !== "boolean"
+      ) {
+        console.log("  not a string/number/boolean result", val);
         return;
       }
 
       console.log(val);
+			console.log(++hits);
 
       Object.assign(node, {
         type: "Literal",
@@ -157,7 +194,7 @@ try {
     },
   });
 } catch (e) {
-  throw e;
+  // throw e;
   console.error(e);
 }
 
