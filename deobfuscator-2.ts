@@ -131,30 +131,35 @@ function evalNode(node: any, _context?: Context): any {
 
 // step 2: get rid of all the top level obfuscation
 
-walk.simple(ast as any, {
-  CallExpression(node) {
-    if (!node.callee || !node.arguments) return;
-    if (node.arguments.length !== 5) return;
-    if (!node.arguments.every((a) => a.type === "Literal" || a.type === "Identifier"))
-      return;
+try {
+  walk.simple(ast as any, {
+    CallExpression(node) {
+      if (!node.callee || !node.arguments) return;
+      if (node.arguments.length !== 5) return;
+      if (!node.arguments.every((a) => a.type === "Literal" || a.type === "Identifier"))
+        return;
 
-    console.log("found candidate", generate(node));
+      console.log("found candidate", generate(node));
 
-    const val = evalNode(node);
-    if (typeof val !== "string") {
-      console.log("  not a string result", val);
-      return;
-    }
+      const val = evalNode(node);
+      if (typeof val !== "string") {
+        console.log("  not a string result", val);
+        return;
+      }
 
-    console.log(val);
+      console.log(val);
 
-    Object.assign(node, {
-      type: "Literal",
-      value: val,
-      raw: JSON.stringify(val),
-    });
-  },
-});
+      Object.assign(node, {
+        type: "Literal",
+        value: val,
+        raw: JSON.stringify(val),
+      });
+    },
+  });
+} catch (e) {
+  throw e;
+  console.error(e);
+}
 
 const result = generate(ast as any);
 const formatted = await format(result, {
@@ -182,3 +187,5 @@ const formatted = await format(result, {
   experimentalTernaries: false,
 });
 await fs.writeFile(output, formatted, "utf-8");
+
+process.exit(0);
