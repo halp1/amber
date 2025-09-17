@@ -4,9 +4,9 @@ import { parse } from "@typescript-eslint/parser";
 import { generate } from "astring";
 import { analyze } from "eslint-scope";
 import { findVariable } from "eslint-utils";
-import vm from "node:vm";
+import vm, { type Context } from "node:vm";
 import { format } from "prettier";
-import type { Node } from "acorn";
+import type { CallExpression, FunctionDeclaration, Node, ReturnStatement } from "acorn";
 
 const input = process.argv[2];
 const output = process.argv[3];
@@ -71,15 +71,31 @@ walk.fullAncestor(ast as any, (node, state, ancestors) => {
   nodeAncestryMap.set(id, [...ancestors]);
 });
 
-function evalNode(node: any): any {
+function evalNode(node: any, _context?: Context): any {
   if (node.type === "CallExpression") {
     const calleeName = node.callee.name;
-    let customContext = vm.createContext(Object.assign({}, context));
+    let customContext = _context ?? vm.createContext(Object.assign({}, context));
     if (!calleeName) return undefined;
     const scope = [node, ...nodeAncestryMap.get((node as any)._id)!]
       .map((n) => scopeManager.acquire(n, true))
       .find((s) => s);
     const def = findVariable(scope!, node.callee);
+
+    const defNode = def?.defs[0]?.node;
+
+    const functionBody = (defNode as FunctionDeclaration).body;
+    walk.simple(functionBody, {
+      Identifier(idNode) {
+        if (idNode.name === calleeName) return;
+        if (
+          (defNode as FunctionDeclaration).params.some(
+            (a) => a.type === "Identifier" && a.name === idNode.name
+          )
+        )
+          return;
+        evalNode(idNode, customContext);
+      },
+    });
 
     vm.runInContext(def!.defs[0].node ? generate(def!.defs[0].node) : "", customContext);
 
@@ -91,18 +107,18 @@ function evalNode(node: any): any {
     return vm.runInContext(`${calleeName}(${args.join(",")})`, customContext);
   } else if (node.type === "Identifier") {
     console.log("identifier", node.name);
-    let customContext = vm.createContext(Object.assign({}, context));
+    let customContext = _context ?? vm.createContext(Object.assign({}, context));
     const scope = [node, ...nodeAncestryMap.get((node as any)._id)!]
       .map((n) => scopeManager.acquire(n, true))
       .find((s) => s);
     const def = findVariable(scope!, node);
 
-    console.log(
-      "eval identifier",
-      node.name,
-      "from",
-      def?.defs[0]?.node ? generate(def!.defs[0].node) : "unknown"
-    );
+    // console.log(
+    //   "eval identifier",
+    //   node.name,
+    //   "from",
+    //   def?.defs[0]?.node ? generate(def!.defs[0].node) : "unknown"
+    // );
 
     vm.runInContext(def!.defs[0].node ? generate(def!.defs[0].node) : "", customContext);
     return vm.runInContext(node.name, customContext);
