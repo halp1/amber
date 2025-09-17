@@ -160,7 +160,7 @@ function evalNode(node: any, _context?: Context): any {
 
 // step 2: get rid of all the top level obfuscation
 
-try {
+export try {
 	let hits = 0;
 
   walk.simple(ast as any, {
