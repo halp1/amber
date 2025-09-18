@@ -8,12 +8,14 @@ import vm, { type Context } from "node:vm";
 import { format } from "prettier";
 import prettierSync from "@prettier/sync";
 import type {
+	AssignmentExpression,
   CallExpression,
   Expression,
   FunctionDeclaration,
   Identifier,
   Node,
   Super,
+  VariableDeclarator,
 } from "acorn";
 import { error } from "node:console";
 
@@ -109,10 +111,10 @@ function bringFunctionInScope(node: FunctionDeclaration) {
       if (nodeAncestryMap.get((defNode as any)._id)?.length === 2) return;
 
       if (defNode.type === "FunctionDeclaration") {
-				// recursion!
+        // recursion!
         scopingCode += bringFunctionInScope(defNode as FunctionDeclaration) + "\n";
       } else {
-        scopingCode += generate(defNode) + ";\n";
+        scopingCode += "let " + generate(defNode) + ";\n";
       }
     },
   });
@@ -124,6 +126,7 @@ function bringFunctionInScope(node: FunctionDeclaration) {
 }
 
 function evalCall(node: CallExpression) {
+  let abort = false;
   const callee = node.callee as Identifier;
 
   // custom context for this call, will hold variables and outermost function definition
@@ -137,13 +140,37 @@ function evalCall(node: CallExpression) {
     const scope = grabScope(node);
     const def = findVariable(scope!, node);
 
-    const defNode = def?.defs?.[0]?.node;
+    const defNode = def?.defs?.[0]?.node as Node;
+    if (defNode?.type === "FunctionDeclaration" || defNode?.type === "FunctionExpression") {
+      abort = true;
+      return;
+    }
     if (defNode) {
-      definitions.push(generate(defNode));
+      if (
+        defNode.type === "VariableDeclarator" &&
+        (defNode as VariableDeclarator).init === null
+      ) {
+        const firstWrite = def?.references?.find((r) => r.isWrite())?.writeExpr;
+				const target = nodeAncestryMap.get((firstWrite as Node)?._id!)?.at(-2)!;
+				const expr = target as AssignmentExpression;
+				walk.simple(expr.right, {
+					Identifier(node) {
+						define(node);
+					}
+				});
+        if (target) {
+          definitions.push(
+            generate(target)
+          );
+        }
+        return;
+      } else {
+        definitions.push(generate(defNode));
+      }
     }
   };
 
-	// make sure we have the vars we need
+  // make sure we have the vars we need
   node.arguments.forEach((node) => {
     // use a walk in case we encounter a unary expression, etc
     walk.simple(node, {
@@ -152,6 +179,8 @@ function evalCall(node: CallExpression) {
       },
     });
   });
+
+  if (abort) return false;
 
   const scope = grabScope(node);
   const def = findVariable(scope!, node.callee as Identifier);
@@ -188,7 +217,8 @@ try {
           (a) =>
             a.type === "Literal" ||
             a.type === "Identifier" ||
-            a.type === "UnaryExpression"
+            a.type === "UnaryExpression" ||
+            a.type === "BinaryExpression"
         )
       )
         return;
@@ -214,6 +244,30 @@ try {
         value: val,
         raw: JSON.stringify(val),
       });
+    },
+  });
+
+  // step 3: merge strings
+
+  walk.simple(ast as any, {
+    BinaryExpression(node) {
+      if (node.operator === "+") {
+        const left =
+          node.left.type === "Literal" && typeof node.left.value === "string"
+            ? node.left
+            : null;
+        const right =
+          node.right.type === "Literal" && typeof node.right.value === "string"
+            ? node.right
+            : null;
+        if (left && right) {
+          Object.assign(node, {
+            type: "Literal",
+            value: ((left.value as string) + right.value) as string,
+            raw: JSON.stringify(((left.value as string) + right.value) as string),
+          });
+        }
+      }
     },
   });
 } catch (e) {
