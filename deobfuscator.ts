@@ -232,7 +232,7 @@ const handleMemberExpression = (node: MemberExpression) => {
   if (!defNode) return;
   if (defNode.init?.type === "Identifier") {
     // sometimes, we get n = {}, x = n, x['prop']. Handle this case
-    const scope2 = grabScope(defNode.init);
+    const scope2 = grabScope(defNode.init); 
     const def2 = findVariable(scope2!, defNode.init);
     const defNode2 = def2?.defs?.[0]?.node as VariableDeclarator;
     if (defNode2 && defNode2.init?.type === "ObjectExpression") {
@@ -273,7 +273,6 @@ const handleMemberExpression = (node: MemberExpression) => {
       });
       return;
     } else if (prop && prop.value.type === "FunctionExpression") {
-      return;
       // get arguments of the call
       const ancestry = nodeAncestryMap.get((node as any)._id)!;
       const parent = ancestry.at(-2)!;
@@ -285,7 +284,7 @@ const handleMemberExpression = (node: MemberExpression) => {
         !args.every(
           (a) =>
             a.type === "Literal" ||
-            a.type === "Identifier" ||
+            //   a.type === "Identifier" ||
             a.type === "MemberExpression"
         )
       )
@@ -296,6 +295,11 @@ const handleMemberExpression = (node: MemberExpression) => {
       for (const arg of args) {
         console.log("arg", generate(arg), arg.type);
         if (arg.type === "MemberExpression") {
+					if (arg.object.type === "MemberExpression") return console.log("skipping nested member expression: ", generate(arg));
+          if (arg.object.type === "ThisExpression" || arg.object.type === "Super") {
+            console.log("skipping this/super member expression: ", generate(arg));
+            continue;
+          }
           handleMemberExpression(arg);
           console.log("arg after", generate(arg), arg.type);
         }
@@ -538,7 +542,6 @@ try {
         const scope = grabScope(node.id);
         const def = findVariable(scope!, node.id as Identifier);
         if (def?.references?.every((r) => !r.isRead())) {
-          console.log("unused var:", generate(node));
           const parent = nodeAncestryMap.get((node as any)._id)!.at(-2)!;
           if (parent.type === "VariableDeclaration") {
             (parent as VariableDeclaration).declarations = (
@@ -561,19 +564,18 @@ try {
           changed = true;
         }
       },
-			FunctionDeclaration(node) {
-				const scope = grabScope(node.id!);
-				const def = findVariable(scope!, node.id as Identifier);
-				if (def?.references?.every((r) => !r.isRead())) {
-					console.log("unused func:", generate(node));
-					Object.assign(node, {
-						type: "EmptyStatement",
-						start: 0,
-						end: 0,
-					});
-					changed = true;
-				}
-			}
+      FunctionDeclaration(node) {
+        const scope = grabScope(node.id!);
+        const def = findVariable(scope!, node.id as Identifier);
+        if (def?.references?.every((r) => !r.isRead())) {
+          Object.assign(node, {
+            type: "EmptyStatement",
+            start: 0,
+            end: 0,
+          });
+          changed = true;
+        }
+      },
     });
   } while (changed);
 } catch (e) {
