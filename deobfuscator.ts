@@ -16,6 +16,7 @@ import type {
   Node,
   ObjectExpression,
   Super,
+  VariableDeclaration,
   VariableDeclarator,
 } from "acorn";
 
@@ -43,10 +44,16 @@ const ast = parse(raw, {
   ecmaVersion: 2022,
 });
 
-const scopeManager = analyze(ast as any, {
-  sourceType: "module",
-  ecmaVersion: 2022,
-});
+let scopeManager!: ReturnType<typeof analyze>;
+
+const rebuildScope = () => {
+  scopeManager = analyze(ast as any, {
+    sourceType: "module",
+    ecmaVersion: 2022,
+  });
+};
+
+rebuildScope();
 
 const context: any = {
   Buffer,
@@ -266,6 +273,7 @@ const handleMemberExpression = (node: MemberExpression) => {
       });
       return;
     } else if (prop && prop.value.type === "FunctionExpression") {
+      return;
       // get arguments of the call
       const ancestry = nodeAncestryMap.get((node as any)._id)!;
       const parent = ancestry.at(-2)!;
@@ -406,11 +414,11 @@ try {
   // step 4: get rid of assignment sequence expressions that have been evaluated
   walk.simple(ast as any, {
     SequenceExpression(node) {
-			// console.log(generate(node));
-			// console.log(node.expressions)
+      // console.log(generate(node));
+      // console.log(node.expressions)
       if (
         node.expressions
-          .slice(0, node.expressions.length- 1)
+          .slice(0, node.expressions.length - 1)
           .every((expr) => expr.type === "AssignmentExpression") &&
         node.expressions.at(-1)?.type === "Literal"
       ) {
@@ -511,13 +519,63 @@ try {
     },
   });
 
-  let hits = 0;
   // step 5: swap out member expressions for actual values/function evals (e.x. obj['prop'] -> actual value)
   walk.simple(ast as any, {
     MemberExpression(node) {
       handleMemberExpression(node);
     },
   });
+
+  // step 6: remove unused variable and function declarations, until there are none left
+  let changed = false;
+  do {
+    changed = false;
+
+    rebuildScope();
+
+    walk.simple(ast as any, {
+      VariableDeclarator(node) {
+        const scope = grabScope(node.id);
+        const def = findVariable(scope!, node.id as Identifier);
+        if (def?.references?.every((r) => !r.isRead())) {
+          console.log("unused var:", generate(node));
+          const parent = nodeAncestryMap.get((node as any)._id)!.at(-2)!;
+          if (parent.type === "VariableDeclaration") {
+            (parent as VariableDeclaration).declarations = (
+              parent as VariableDeclaration
+            ).declarations.filter((d) => d !== node);
+            if ((parent as VariableDeclaration).declarations.length === 0) {
+              Object.assign(parent, {
+                type: "EmptyStatement",
+                start: 0,
+                end: 0,
+              });
+            }
+          } else {
+            Object.assign(node, {
+              type: "EmptyStatement",
+              start: 0,
+              end: 0,
+            });
+          }
+          changed = true;
+        }
+      },
+			FunctionDeclaration(node) {
+				const scope = grabScope(node.id!);
+				const def = findVariable(scope!, node.id as Identifier);
+				if (def?.references?.every((r) => !r.isRead())) {
+					console.log("unused func:", generate(node));
+					Object.assign(node, {
+						type: "EmptyStatement",
+						start: 0,
+						end: 0,
+					});
+					changed = true;
+				}
+			}
+    });
+  } while (changed);
 } catch (e) {
   // throw e;
   console.error(e);
@@ -549,6 +607,20 @@ walk.simple(ast as any, {
       // some sort of chatgpt generated regex that works
       if (/^[A-Za-z_$][0-9A-Za-z_$]*$/.test(name)) {
         node.key = { type: "Identifier", name, start: 0, end: 0 };
+        node.computed = false;
+      }
+    }
+  },
+  MemberExpression(node) {
+    if (
+      node.computed &&
+      node.property.type === "Literal" &&
+      typeof node.property.value === "string"
+    ) {
+      const name = node.property.value;
+      // some sort of chatgpt generated regex that works
+      if (/^[A-Za-z_$][0-9A-Za-z_$]*$/.test(name)) {
+        node.property = { type: "Identifier", name, start: 0, end: 0 };
         node.computed = false;
       }
     }
