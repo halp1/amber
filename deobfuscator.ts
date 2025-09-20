@@ -8,17 +8,33 @@ import vm from "node:vm";
 import { format } from "prettier";
 import type {
   AssignmentExpression,
+  BlockStatement,
   CallExpression,
   Expression,
+  ExpressionStatement,
   FunctionDeclaration,
   Identifier,
   MemberExpression,
   Node,
   ObjectExpression,
+  ReturnStatement,
+  SequenceExpression,
   Super,
   VariableDeclaration,
   VariableDeclarator,
 } from "acorn";
+import {
+  bagBody,
+  cacheBody,
+  constantsBody,
+  counterBody,
+  mainBody,
+  spinRulesBody,
+  version2Var,
+  versionVar,
+  zenithStaticBody,
+} from "./test/splice";
+import path from "node:path";
 
 declare module "acorn" {
   interface Node {
@@ -39,23 +55,32 @@ const raw = (await fs.readFile(input, "utf-8"))
   .replaceAll("!0", "true")
   .replaceAll("!1", "false");
 
-const ast = parse(raw, {
+export const ast = parse(raw, {
   sourceType: "module",
   ecmaVersion: 2022,
 });
 
-let scopeManager!: ReturnType<typeof analyze>;
+export let scopeManager!: ReturnType<typeof analyze>;
+export const nodeAncestryMap = new Map<number, Node[]>();
 
-const rebuildScope = () => {
+export const rebuildScope = () => {
   scopeManager = analyze(ast as any, {
     sourceType: "module",
     ecmaVersion: 2022,
+  });
+
+  let nextID = 0;
+
+  walk.fullAncestor(ast as any, (node, state, ancestors) => {
+    const id = nextID++;
+    (node as any)._id = id;
+    nodeAncestryMap.set(id, [...ancestors]);
   });
 };
 
 rebuildScope();
 
-const context: any = {
+export const context: any = {
   Buffer,
   console,
   performance,
@@ -88,23 +113,15 @@ vm.createContext(context);
 // step 1: run the file to get all top-level declarations
 vm.runInContext(utils + raw, context);
 
-// step 2: build an ancestry map so we have the ancestors for every node
-const nodeAncestryMap = new Map<number, Node[]>();
-
-let nextID = 0;
-
-walk.fullAncestor(ast as any, (node, state, ancestors) => {
-  const id = nextID++;
-  (node as any)._id = id;
-  nodeAncestryMap.set(id, [...ancestors]);
-});
-
-const grabScope = (node: Node) =>
+export const grabScope = (node: Node) =>
   [node, ...nodeAncestryMap.get((node as any)._id)!]
     .map((n) => scopeManager.acquire(n as any, true))
     .find((s) => s);
 
 function bringFunctionInScope(node: FunctionDeclaration) {
+  const parent = nodeAncestryMap.get(node._id!)?.at(-2);
+  if (!parent || parent.type === "Program") return false;
+
   const params = node.params as Identifier[];
 
   // core idea: create an IIFE that defines all the variables we need in scope and returns the function definition. Do this recursively
@@ -125,7 +142,10 @@ function bringFunctionInScope(node: FunctionDeclaration) {
 
       if (defNode.type === "FunctionDeclaration") {
         // recursion!
-        scopingCode += bringFunctionInScope(defNode as FunctionDeclaration) + "\n";
+        const code = bringFunctionInScope(defNode as FunctionDeclaration);
+        if (code) {
+          scopingCode += code + "\n";
+        }
       } else {
         scopingCode += "let " + generate(defNode) + ";\n";
       }
@@ -138,7 +158,7 @@ function bringFunctionInScope(node: FunctionDeclaration) {
   return scopingCode;
 }
 
-function evalCall(node: CallExpression) {
+export function evalCall(node: CallExpression) {
   let abort = false;
   const callee = node.callee as Identifier;
 
@@ -209,19 +229,24 @@ function evalCall(node: CallExpression) {
 
   // start recursively pulling in function definitions
   if (defNode) {
-    if (defNode.params.length !== 5) return false;
+    // if (defNode.params.length !== 5) return false;
     const scopingCode = bringFunctionInScope(defNode);
-
-    raw = scopingCode;
+    if (scopingCode) raw = scopingCode;
   }
 
   raw += "\n" + definitions.join(";\n");
   raw += `\n${generate(node)};`;
 
-  return vm.runInContext(raw, customContext);
+  try {
+    return vm.runInContext(raw, customContext);
+  } catch (e) {
+    console.log("Code for below error:");
+    console.log(raw);
+    throw e;
+  }
 }
 
-let hits = 0;
+export let hits = 0;
 const handleMemberExpression = (node: MemberExpression) => {
   if (node.property.type === "Literal" && typeof node.property.value !== "string") return;
   if (node.object.type !== "Identifier") return;
@@ -232,7 +257,7 @@ const handleMemberExpression = (node: MemberExpression) => {
   if (!defNode) return;
   if (defNode.init?.type === "Identifier") {
     // sometimes, we get n = {}, x = n, x['prop']. Handle this case
-    const scope2 = grabScope(defNode.init); 
+    const scope2 = grabScope(defNode.init);
     const def2 = findVariable(scope2!, defNode.init);
     const defNode2 = def2?.defs?.[0]?.node as VariableDeclarator;
     if (defNode2 && defNode2.init?.type === "ObjectExpression") {
@@ -280,44 +305,67 @@ const handleMemberExpression = (node: MemberExpression) => {
       if ((parent as CallExpression).callee !== node) return;
 
       const args = (parent as CallExpression).arguments;
-      if (
-        !args.every(
-          (a) =>
-            a.type === "Literal" ||
-            //   a.type === "Identifier" ||
-            a.type === "MemberExpression"
-        )
-      )
-        return console.log("bad args:", generate(parent));
+      if (!args.every((a) => a.type === "Literal" || a.type === "MemberExpression")) {
+        const func = prop.value;
+        if (func.body.body.length !== 1 && func.body.body[0].type !== "ReturnStatement")
+          return;
+        const ret = func.body.body[0] as ReturnStatement;
+        const paramNames = func.params.map((p) => (p as Identifier).name);
+
+        const arg = JSON.parse(JSON.stringify(ret.argument));
+
+        if (arg)
+          walk.simple(arg as any, {
+            Identifier(idNode) {
+              if (!paramNames.includes(idNode.name)) return;
+              const index = paramNames.indexOf(idNode.name);
+              Object.assign(idNode, args[index]);
+            },
+          });
+        else return;
+
+        Object.assign(parent, arg);
+        // for some reason this fucks this up real bad so we have to rebuild ancestry
+        rebuildScope();
+
+        return;
+      }
 
       console.log("starting eval of", generate(parent));
 
       for (const arg of args) {
         console.log("arg", generate(arg), arg.type);
         if (arg.type === "MemberExpression") {
-					if (arg.object.type === "MemberExpression") return console.log("skipping nested member expression: ", generate(arg));
+          if (arg.object.type === "MemberExpression") {
+            // swap the call for the body, with args matched and replaced
+            const func = prop.value;
+            if (
+              func.body.body.length !== 1 &&
+              func.body.body[0].type !== "ReturnStatement"
+            )
+              return;
+            const ret = func.body.body[0] as ReturnStatement;
+            const paramNames = func.params.map((p) => (p as Identifier).name);
+
+            if (ret.argument)
+              walk.simple(ret.argument as any, {
+                Identifier(idNode) {
+                  if (!paramNames.includes(idNode.name)) return;
+                  const index = paramNames.indexOf(idNode.name);
+                  Object.assign(idNode, args[index]);
+                },
+              });
+            else return;
+
+            Object.assign(parent, ret.argument);
+            return;
+          }
           if (arg.object.type === "ThisExpression" || arg.object.type === "Super") {
             console.log("skipping this/super member expression: ", generate(arg));
             continue;
           }
           handleMemberExpression(arg);
           console.log("arg after", generate(arg), arg.type);
-        }
-
-        if (arg.type === "Identifier") {
-          const scope = grabScope(arg);
-          const def = findVariable(scope!, arg);
-          const defNode = def?.defs?.[0]?.node as VariableDeclarator;
-          // variable isnt defined = this is a red herring
-          if (!defNode) return;
-          Object.assign(arg, defNode.init ?? defNode);
-          // if (defNode?.init?.type === "Literal") {
-          //   Object.assign(arg, {
-          //     type: "Literal",
-          //     value: defNode.init.value,
-          //     raw: JSON.stringify(defNode.init.value),
-          //   });
-          // }
         }
       }
       const call: CallExpression = {
@@ -328,25 +376,31 @@ const handleMemberExpression = (node: MemberExpression) => {
       console.log("function eval:", generate(call), "from", generate(node));
 
       const customContext = vm.createContext(Object.assign({}, context));
-      const val = vm.runInContext(`(${generate(call)})`, customContext);
+      try {
+        const val = vm.runInContext(`(${generate(call)})`, customContext);
 
-      console.log("swap", generate(parent), "->", val);
+        console.log("swap", generate(parent), "->", val);
 
-      if (typeof val === "function") {
-        const src = val.toString();
-        const ast = parse(src, { ecmaVersion: 2022, sourceType: "module" });
-        const node = ast.body[0];
+        if (typeof val === "function") {
+          const src = val.toString();
+          const ast = parse(src, { ecmaVersion: 2022, sourceType: "module" });
+          const node = ast.body[0];
 
-        Object.assign(parent, node);
-        console.log("turned", val, "into", generate(node));
-      } else {
-        Object.assign(parent, {
-          type: "Literal",
-          value: val,
-          raw: JSON.stringify(val),
-        });
+          Object.assign(parent, node);
+          console.log("turned", val, "into", generate(node));
+        } else {
+          Object.assign(parent, {
+            type: "Literal",
+            value: val,
+            raw: JSON.stringify(val),
+          });
+        }
+        return;
+      } catch (e) {
+        if (e instanceof ReferenceError || (e as any).name === "ReferenceError")
+          return console.error(e);
+        throw e;
       }
-      return;
     } else {
       console.log("mismatch:", propName, "in", generate(defNode));
     }
@@ -365,7 +419,8 @@ try {
             a.type === "Literal" ||
             a.type === "Identifier" ||
             a.type === "UnaryExpression" ||
-            a.type === "BinaryExpression"
+            a.type === "BinaryExpression" ||
+            a.type === "AssignmentExpression"
         )
       )
         return;
@@ -421,10 +476,11 @@ try {
       // console.log(generate(node));
       // console.log(node.expressions)
       if (
-        node.expressions
+        (node.expressions
           .slice(0, node.expressions.length - 1)
           .every((expr) => expr.type === "AssignmentExpression") &&
-        node.expressions.at(-1)?.type === "Literal"
+          node.expressions.at(-1)?.type === "Literal") ||
+        node.expressions.at(-1)?.type === "BinaryExpression"
       ) {
         Object.assign(node, node.expressions.at(-1));
       }
@@ -529,8 +585,109 @@ try {
       handleMemberExpression(node);
     },
   });
+  console.log("members swapped");
 
-  // step 6: remove unused variable and function declarations, until there are none left
+  // step 6: eval any if statements we can
+  walk.simple(ast as any, {
+    IfStatement(node) {
+      // check to see if we can evaluate
+      let validTypes: Expression["type"][] = [
+        "BinaryExpression",
+        "ChainExpression",
+        "ConditionalExpression",
+        "Literal",
+        "TemplateLiteral",
+        "LogicalExpression",
+        "ParenthesizedExpression",
+        "SequenceExpression",
+        "UnaryExpression",
+      ];
+
+      let valid = true;
+      walk.full(node.test, (node) => {
+        if (!validTypes.includes(node.type as any)) {
+          valid = false;
+        }
+      });
+
+      if (!valid) return;
+
+      // evaluate!
+      const result: boolean = vm.runInContext(generate(node.test), context);
+
+      if (result) {
+        // keep in scope with a block statement, drop everything else
+        Object.assign(node, {
+          type: "BlockStatement",
+          body: [node.consequent],
+          start: 0,
+          end: 0,
+        } satisfies BlockStatement);
+      } else {
+        // check for an else/else if
+        if (node.alternate) {
+          Object.assign(node, node.alternate);
+        } else {
+          Object.assign(node, {
+            type: "EmptyStatement",
+            start: 0,
+            end: 0,
+          });
+        }
+      }
+    },
+    ConditionalExpression(node) {
+      let validTypes: Expression["type"][] = [
+        "BinaryExpression",
+        "ChainExpression",
+        "ConditionalExpression",
+        "Literal",
+        "TemplateLiteral",
+        "LogicalExpression",
+        "ParenthesizedExpression",
+        "SequenceExpression",
+        "UnaryExpression",
+      ];
+
+      let valid = true;
+      walk.full(node.test, (node) => {
+        if (!validTypes.includes(node.type as any)) {
+          valid = false;
+        }
+      });
+
+      if (!valid) return;
+
+      // evaluate!
+      const result: boolean = vm.runInContext(generate(node.test), context);
+
+      if (result) {
+        // switcheroo
+        Object.assign(node, node.consequent);
+      } else {
+        // check for an else/else if
+        Object.assign(node, node.alternate);
+      }
+    },
+  });
+  console.log("if statements evaluated");
+
+  // tetrio specific garbage (step 6.5)
+  walk.simple(ast as any, {
+    CallExpression(node) {
+      const expr = /(\w+)\.push\(\1\.shift\(\)\);/;
+      if (expr.test(generate(node)) || generate(node).includes("setInterval")) {
+        console.log("splice out", generate(node));
+        Object.assign(node, {
+          type: "EmptyStatement",
+          start: 0,
+          end: 0,
+        });
+      }
+    },
+  });
+
+  // step 7: remove unused variable and function declarations, until there are none left
   let changed = false;
   do {
     changed = false;
@@ -542,11 +699,14 @@ try {
         const scope = grabScope(node.id);
         const def = findVariable(scope!, node.id as Identifier);
         if (def?.references?.every((r) => !r.isRead())) {
+          // yes, we can remove it
           const parent = nodeAncestryMap.get((node as any)._id)!.at(-2)!;
           if (parent.type === "VariableDeclaration") {
+            // parent is the declaration, we need to remove this from the declarations list
             (parent as VariableDeclaration).declarations = (
               parent as VariableDeclaration
             ).declarations.filter((d) => d !== node);
+            // remove empty declarations
             if ((parent as VariableDeclaration).declarations.length === 0) {
               Object.assign(parent, {
                 type: "EmptyStatement",
@@ -555,6 +715,7 @@ try {
               });
             }
           } else {
+            // byebye!
             Object.assign(node, {
               type: "EmptyStatement",
               start: 0,
@@ -567,7 +728,17 @@ try {
       FunctionDeclaration(node) {
         const scope = grabScope(node.id!);
         const def = findVariable(scope!, node.id as Identifier);
-        if (def?.references?.every((r) => !r.isRead())) {
+        if (
+          def?.references?.every(
+            (r) =>
+              !r.isRead() ||
+              nodeAncestryMap
+                .get((r.identifier as Identifier)._id!)
+                ?.slice(0, -1)
+                .includes(node)
+          )
+        ) {
+          // get rid of the function
           Object.assign(node, {
             type: "EmptyStatement",
             start: 0,
@@ -578,84 +749,283 @@ try {
       },
     });
   } while (changed);
+
+  // step 8: swap out computed keys for constant keys (e.x. ['prop'] -> prop)
+  walk.simple(ast as any, {
+    PropertyDefinition(node) {
+      if (
+        node.computed &&
+        node.key.type === "Literal" &&
+        typeof node.key.value === "string"
+      ) {
+        const name = node.key.value;
+        // some sort of chatgpt generated regex that works
+        if (/^[A-Za-z_$][0-9A-Za-z_$]*$/.test(name)) {
+          node.key = { type: "Identifier", name, start: 0, end: 0 };
+          node.computed = false;
+        }
+      }
+    },
+    MethodDefinition(node) {
+      if (
+        node.computed &&
+        node.key.type === "Literal" &&
+        typeof node.key.value === "string"
+      ) {
+        const name = node.key.value;
+        // some sort of chatgpt generated regex that works
+        if (/^[A-Za-z_$][0-9A-Za-z_$]*$/.test(name)) {
+          node.key = { type: "Identifier", name, start: 0, end: 0 };
+          node.computed = false;
+        }
+      }
+    },
+    MemberExpression(node) {
+      if (
+        node.computed &&
+        node.property.type === "Literal" &&
+        typeof node.property.value === "string"
+      ) {
+        const name = node.property.value;
+        // some sort of chatgpt generated regex that works
+        if (/^[A-Za-z_$][0-9A-Za-z_$]*$/.test(name)) {
+          node.property = { type: "Identifier", name, start: 0, end: 0 };
+          node.computed = false;
+        }
+      }
+    },
+  });
+
+  // step 9: unwrap nested block expressions
+  walk.simple(ast as any, {
+    BlockStatement(node) {
+      if (node.body.length === 1 && node.body[0].type === "BlockStatement") {
+        // should be self explanatory
+        Object.assign(node, node.body[0]);
+      }
+    },
+  });
+
+  // step 10: if a variable is only used once, swap out the variable for the actual value
+  do {
+    changed = false;
+    rebuildScope();
+    walk.simple(ast as any, {
+      VariableDeclarator(node) {
+        const scope = grabScope(node.id);
+        const def = findVariable(scope!, node.id as Identifier);
+        if (
+          node.init &&
+          def?.references?.filter((r) => r.isRead()).length === 1 &&
+          def?.references?.filter((r) => r.isWrite()).length === 1
+        ) {
+          // yes, we can swap
+          const value = JSON.parse(JSON.stringify(node.init));
+          const parent = nodeAncestryMap.get((node as any)._id)!.at(-2)!;
+          if (parent.type === "VariableDeclaration") {
+            // parent is the declaration, we need to remove this from the declarations list
+            (parent as VariableDeclaration).declarations = (
+              parent as VariableDeclaration
+            ).declarations.filter((d) => d !== node);
+            // remove empty declarations
+            if ((parent as VariableDeclaration).declarations.length === 0) {
+              Object.assign(parent, {
+                type: "EmptyStatement",
+                start: 0,
+                end: 0,
+              });
+            }
+          } else {
+            // byebye!
+            Object.assign(node, {
+              type: "EmptyStatement",
+              start: 0,
+              end: 0,
+            });
+          }
+
+          const ref = def.references.find((r) => r.isRead())!;
+          Object.assign(ref.identifier, value);
+          changed = true;
+        }
+      },
+    });
+  } while (changed);
+  console.log("single use variables simplified");
+
+  // step 11: sometimes a single 'void 0;' statement appears, drop those
+  walk.simple(ast as any, {
+    ExpressionStatement(node) {
+      if (
+        node.expression.type === "UnaryExpression" &&
+        node.expression.operator === "void"
+      ) {
+        Object.assign(node, {
+          type: "EmptyStatement",
+          start: 0,
+          end: 0,
+        });
+      }
+    },
+  });
+  console.log("void statements removed");
+
+  // step 12: pull program-level sequences to the top level
+  walk.simple(ast as any, {
+    ExpressionStatement(node) {
+      if (node.expression.type === "SequenceExpression") {
+        const seq = node.expression;
+        if (seq.expressions.length > 1) {
+          // turn into multiple expression statements
+          const statements = seq.expressions.map((expr) => ({
+            type: "ExpressionStatement" as const,
+            expression: expr,
+            start: 0,
+            end: 0,
+          }));
+          Object.assign(node, {
+            type: "BlockStatement",
+            body: statements,
+            start: 0,
+            end: 0,
+          } satisfies BlockStatement);
+        }
+      }
+    },
+  });
+
+  // step 3: merge strings (again)
+  walk.simple(ast as any, {
+    BinaryExpression(node) {
+      if (node.operator === "+") {
+        const left =
+          node.left.type === "Literal" && typeof node.left.value === "string"
+            ? node.left
+            : null;
+        const right =
+          node.right.type === "Literal" && typeof node.right.value === "string"
+            ? node.right
+            : null;
+        if (left && right) {
+          Object.assign(node, {
+            type: "Literal",
+            value: ((left.value as string) + right.value) as string,
+            raw: JSON.stringify(((left.value as string) + right.value) as string),
+          });
+        }
+      }
+    },
+  });
+
+  // step 8: swap out computed keys for constant keys (e.x. ['prop'] -> prop)
+  walk.simple(ast as any, {
+    PropertyDefinition(node) {
+      if (
+        node.computed &&
+        node.key.type === "Literal" &&
+        typeof node.key.value === "string"
+      ) {
+        const name = node.key.value;
+        // some sort of chatgpt generated regex that works
+        if (/^[A-Za-z_$][0-9A-Za-z_$]*$/.test(name)) {
+          node.key = { type: "Identifier", name, start: 0, end: 0 };
+          node.computed = false;
+        }
+      }
+    },
+    MethodDefinition(node) {
+      if (
+        node.computed &&
+        node.key.type === "Literal" &&
+        typeof node.key.value === "string"
+      ) {
+        const name = node.key.value;
+        // some sort of chatgpt generated regex that works
+        if (/^[A-Za-z_$][0-9A-Za-z_$]*$/.test(name)) {
+          node.key = { type: "Identifier", name, start: 0, end: 0 };
+          node.computed = false;
+        }
+      }
+    },
+    MemberExpression(node) {
+      if (
+        node.computed &&
+        node.property.type === "Literal" &&
+        typeof node.property.value === "string"
+      ) {
+        const name = node.property.value;
+        // some sort of chatgpt generated regex that works
+        if (/^[A-Za-z_$][0-9A-Za-z_$]*$/.test(name)) {
+          node.property = { type: "Identifier", name, start: 0, end: 0 };
+          node.computed = false;
+        }
+      }
+    },
+  });
 } catch (e) {
+  // we still want the result even if we get issues
   // throw e;
   console.error(e);
 }
 
-// step 6: swap out computed keys for constant keys (e.x. ['prop'] -> prop)
-walk.simple(ast as any, {
-  PropertyDefinition(node) {
-    if (
-      node.computed &&
-      node.key.type === "Literal" &&
-      typeof node.key.value === "string"
-    ) {
-      const name = node.key.value;
-      // some sort of chatgpt generated regex that works
-      if (/^[A-Za-z_$][0-9A-Za-z_$]*$/.test(name)) {
-        node.key = { type: "Identifier", name, start: 0, end: 0 };
-        node.computed = false;
-      }
-    }
-  },
-  MethodDefinition(node) {
-    if (
-      node.computed &&
-      node.key.type === "Literal" &&
-      typeof node.key.value === "string"
-    ) {
-      const name = node.key.value;
-      // some sort of chatgpt generated regex that works
-      if (/^[A-Za-z_$][0-9A-Za-z_$]*$/.test(name)) {
-        node.key = { type: "Identifier", name, start: 0, end: 0 };
-        node.computed = false;
-      }
-    }
-  },
-  MemberExpression(node) {
-    if (
-      node.computed &&
-      node.property.type === "Literal" &&
-      typeof node.property.value === "string"
-    ) {
-      const name = node.property.value;
-      // some sort of chatgpt generated regex that works
-      if (/^[A-Za-z_$][0-9A-Za-z_$]*$/.test(name)) {
-        node.property = { type: "Identifier", name, start: 0, end: 0 };
-        node.computed = false;
-      }
-    }
-  },
-});
+// in tetrio we can drop the last 3 expressions as well
+ast.body.splice(ast.body.length - 4, 4);
+// and the first 3 also
+ast.body.splice(0, 3);
 
-console.log("members swapped");
+let result = generate(ast as any);
 
-const result = generate(ast as any);
-const formatted = await format(result, {
-  parser: "typescript",
-  arrowParens: "always",
-  bracketSpacing: true,
-  endOfLine: "lf",
-  htmlWhitespaceSensitivity: "css",
-  insertPragma: false,
-  singleAttributePerLine: false,
-  bracketSameLine: false,
-  jsxBracketSameLine: false,
-  jsxSingleQuote: false,
-  printWidth: 90,
-  proseWrap: "preserve",
-  quoteProps: "as-needed",
-  requirePragma: false,
-  semi: true,
-  singleQuote: false,
-  tabWidth: 2,
-  trailingComma: "es5",
-  useTabs: false,
-  embeddedLanguageFormatting: "auto",
-  vueIndentScriptAndStyle: false,
-  experimentalTernaries: false,
-});
+const extensionLoader = ".LoadExtensions(";
+const msgpackrName = result
+  .slice(result.indexOf(extensionLoader) + extensionLoader.length)
+  .slice(0, 1);
+
+const codecName = result.slice(result.indexOf(".SetMsgpackr") - 2).slice(0, 2);
+
+// some more tetrio-specific initializers
+result =
+  `import * as ${msgpackrName} from "msgpackr";` +
+  versionVar +
+  version2Var +
+  bagBody.replace(/extends [A-Za-z]{1}/, "") +
+  spinRulesBody +
+  cacheBody +
+  constantsBody +
+  zenithStaticBody.replace(/extends [A-Za-z]{1}/, "") +
+  counterBody.replace(/extends [A-Za-z]{1}/, "") +
+  `const e = Buffer;` +
+  mainBody.replace(/extends [A-Za-z]{1}/, "") +
+  "const n = " +
+  (await fs.readFile(path.join(__dirname, "bits.js"))) +
+  result +
+  `export { ${codecName} as Codec };`;
+
+const formatted = (
+  await format(result, {
+    parser: "typescript",
+    arrowParens: "always",
+    bracketSpacing: true,
+    endOfLine: "lf",
+    htmlWhitespaceSensitivity: "css",
+    insertPragma: false,
+    singleAttributePerLine: false,
+    bracketSameLine: false,
+    jsxBracketSameLine: false,
+    jsxSingleQuote: false,
+    printWidth: 90,
+    proseWrap: "preserve",
+    quoteProps: "as-needed",
+    requirePragma: false,
+    semi: true,
+    singleQuote: false,
+    tabWidth: 2,
+    trailingComma: "es5",
+    useTabs: false,
+    embeddedLanguageFormatting: "auto",
+    vueIndentScriptAndStyle: false,
+    experimentalTernaries: false,
+  })
+).replaceAll("for (;;)", "while (true)");
 await fs.writeFile(output, formatted, "utf-8");
 
 console.log("saved to", output);
