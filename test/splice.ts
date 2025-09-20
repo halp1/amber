@@ -49,6 +49,10 @@ libraries =
 const mainStart = input.search(
   /class\s+[A-Za-z]{2}\s+extends\s+[A-Za-z]\{static\s+OptionsList/
 );
+const mainName = input.slice(
+  mainStart + "class ".length,
+  mainStart + "class ".length + 2
+);
 
 const parentName = input.slice(
   mainStart + "class ge extends ".length,
@@ -130,7 +134,13 @@ const spinRulesBody =
   "{}" +
   input.slice(spinRulesStart, input.indexOf("];", spinRulesStart) + 2);
 
-const mainBody = input.slice(mainStart, start);
+const mainBody =
+  input
+    .slice(mainStart, start)
+    .slice(0, input.slice(mainStart, start).indexOf("constructor")) +
+  "}" +
+  mainName +
+  ".init();";
 
 const utils =
   libraries +
@@ -146,59 +156,82 @@ const utils =
   engineBody +
   mainBody;
 
-const res = await format(content, {
-  parser: "typescript",
-  arrowParens: "always",
-  bracketSpacing: true,
-  endOfLine: "lf",
-  htmlWhitespaceSensitivity: "css",
-  insertPragma: false,
-  singleAttributePerLine: false,
-  bracketSameLine: false,
-  jsxBracketSameLine: false,
-  jsxSingleQuote: false,
-  printWidth: 90,
-  proseWrap: "preserve",
-  quoteProps: "as-needed",
-  requirePragma: false,
-  semi: true,
-  singleQuote: false,
-  tabWidth: 2,
-  trailingComma: "es5",
-  useTabs: false,
-  embeddedLanguageFormatting: "auto",
-  vueIndentScriptAndStyle: false,
-  experimentalTernaries: false,
-});
+export {
+  libraries,
+  parentBody,
+  versionVar,
+  version2Var,
+  zenithStaticBody,
+  bagBody,
+  counterBody,
+  cacheBody,
+  constantsBody,
+  spinRulesBody,
+  engineBody,
+  mainBody,
+  utils,
+  content as amadeus,
+};
 
-await fs.writeFile("amadeus.js", res, "utf-8");
+if (
+  process.argv.some((item) =>
+    item.includes(__filename.replaceAll(__dirname, "").replaceAll("/", ""))
+  )
+) {
+  const res = await format(content, {
+    parser: "typescript",
+    arrowParens: "always",
+    bracketSpacing: true,
+    endOfLine: "lf",
+    htmlWhitespaceSensitivity: "css",
+    insertPragma: false,
+    singleAttributePerLine: false,
+    bracketSameLine: false,
+    jsxBracketSameLine: false,
+    jsxSingleQuote: false,
+    printWidth: 90,
+    proseWrap: "preserve",
+    quoteProps: "as-needed",
+    requirePragma: false,
+    semi: true,
+    singleQuote: false,
+    tabWidth: 2,
+    trailingComma: "es5",
+    useTabs: false,
+    embeddedLanguageFormatting: "auto",
+    vueIndentScriptAndStyle: false,
+    experimentalTernaries: false,
+  });
 
-console.log("wrote amadeus.js");
+  await fs.writeFile("amadeus.js", res, "utf-8");
 
-const utilsRes = await format(utils, {
-  parser: "typescript",
-  arrowParens: "always",
-  bracketSpacing: true,
-  endOfLine: "lf",
-  htmlWhitespaceSensitivity: "css",
-  insertPragma: false,
-  singleAttributePerLine: false,
-  bracketSameLine: false,
-  jsxBracketSameLine: false,
-  jsxSingleQuote: false,
-  printWidth: 90,
-  proseWrap: "preserve",
-  quoteProps: "as-needed",
-  requirePragma: false,
-  semi: true,
-  singleQuote: false,
-  tabWidth: 2,
-  trailingComma: "es5",
-  useTabs: false,
-  embeddedLanguageFormatting: "auto",
-  vueIndentScriptAndStyle: false,
-  experimentalTernaries: false,
-});
-await fs.writeFile("tetrio-utils.js", utilsRes, "utf-8");
+  console.log("wrote amadeus.js");
 
-console.log("wrote tetrio-utils.js");
+  const utilsRes = await format(utils, {
+    parser: "typescript",
+    arrowParens: "always",
+    bracketSpacing: true,
+    endOfLine: "lf",
+    htmlWhitespaceSensitivity: "css",
+    insertPragma: false,
+    singleAttributePerLine: false,
+    bracketSameLine: false,
+    jsxBracketSameLine: false,
+    jsxSingleQuote: false,
+    printWidth: 90,
+    proseWrap: "preserve",
+    quoteProps: "as-needed",
+    requirePragma: false,
+    semi: true,
+    singleQuote: false,
+    tabWidth: 2,
+    trailingComma: "es5",
+    useTabs: false,
+    embeddedLanguageFormatting: "auto",
+    vueIndentScriptAndStyle: false,
+    experimentalTernaries: false,
+  });
+  await fs.writeFile("tetrio-utils.js", utilsRes, "utf-8");
+
+  console.log("wrote tetrio-utils.js");
+}
