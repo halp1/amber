@@ -1,8 +1,4 @@
 class Bits {
-  buffer;
-  _length;
-  _offset;
-
   static MAX_BITS = Number.MAX_SAFE_INTEGER.toString(2).length;
 
   constructor(input) {
