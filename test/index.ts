@@ -36,6 +36,7 @@ import { generate } from "astring";
 import { format } from "prettier";
 import path from "node:path";
 import { logger } from "./logger";
+import { findVariable } from "eslint-utils";
 
 const log = logger("DEOBF");
 
@@ -93,7 +94,7 @@ context.globalThis = context;
 context.tetrio = context;
 
 let result = await deobfuscate({
-  source: amadeus,
+  source: "const e = Buffer;\n" + amadeus,
   initializerSource: utils,
   initialContext: vm.createContext(context),
   prettierConfig,
@@ -142,11 +143,36 @@ let result = await deobfuscate({
     swapComputedKeys(),
     simplifyIfStatements(),
     {
+      name: "Swap out e for Buffer",
+      apply({ ast, getScope }) {
+        try {
+          walk.simple(ast as any, {
+            VariableDeclarator(node) {
+              if (node.id.type !== "Identifier" || node.id.name !== "e") return;
+              const scope = getScope(node);
+              if (!scope) return;
+
+              const def = findVariable(scope!, node.id as any);
+
+              def?.references?.forEach((r) => {
+                if (r.isWrite()) return;
+                Object.assign(r.identifier, {
+                  type: "Identifier",
+                  name: "Buffer",
+                });
+              });
+              throw new Error("done");
+            },
+          });
+        } catch {}
+      },
+    },
+    {
       name: "Trim garbage",
       apply({ ast }) {
         ast.body.splice(ast.body.length - 4, 4);
         // and the first 3 also
-        ast.body.splice(0, 3);
+        ast.body.splice(0, 4);
       },
     },
   ],
@@ -172,7 +198,6 @@ result =
   constantsBody +
   zenithStaticBody.replace(/extends [A-Za-z]{1}/, "") +
   counterBody.replace(/extends [A-Za-z]{1}/, "") +
-  `const e = Buffer;` +
   mainBody.replace(/extends [A-Za-z]{1}/, "") +
   "const n = " +
   (await fs.readFile(path.join(__dirname, "bits.js"))) +

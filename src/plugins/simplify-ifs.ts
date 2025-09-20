@@ -4,17 +4,27 @@ import * as walk from "acorn-walk";
 export const simplifyIfStatements = (): Plugin => ({
   name: "Simplify If Statements",
   apply({ ast }) {
-    // first part: match expressions that are x && something and replace it with an if
+    // match expressions that are x && something and replace it with an if
     walk.simple(ast as any, {
       ExpressionStatement(node) {
         if (
           node.expression.type === "LogicalExpression" &&
-          node.expression.operator === "&&"
+          (node.expression.operator === "&&" || node.expression.operator === "||")
         ) {
           const logExp = node.expression;
           Object.assign(node, {
             type: "IfStatement",
-            test: logExp.left,
+            test:
+              node.expression.operator === "&&"
+                ? logExp.left
+                : {
+                    type: "UnaryExpression",
+                    operator: "!",
+                    argument: logExp.left,
+                    prefix: true,
+                    start: 0,
+                    end: 0,
+                  },
             consequent: {
               type: "BlockStatement",
               body: [
