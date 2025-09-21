@@ -142,6 +142,7 @@ let result = await deobfuscate({
     mergeStrings(),
     swapComputedKeys(),
     simplifyIfStatements(),
+		unwrapSequences(),
     {
       name: "Swap out e for Buffer",
       apply({ ast, getScope }) {
@@ -188,22 +189,22 @@ const msgpackrName = result
 const codecName = result.slice(result.indexOf(".SetMsgpackr") - 2).slice(0, 2);
 
 // some more tetrio-specific initializers
-result =
-  [
-    `// @ts-nocheck\n\nimport * as ${msgpackrName} from "msgpackr";`,
-    versionVar + version2Var,
-    bagBody.replace(/extends [A-Za-z]{1}/, ""),
-    spinRulesBody,
-    cacheBody,
-    constantsBody,
-    zenithStaticBody.replace(/extends [A-Za-z]{1}/, ""),
-    counterBody.replace(/extends [A-Za-z]{1}/, ""),
-    mainBody.replace(/extends [A-Za-z]{1}/, ""),
-    "const n = ",
-    await fs.readFile(path.join(__dirname, "bits.js")),
-  ].join("\n\n") +
-  result +
-  `export { ${codecName} as Codec };`;
+// result =
+//   [
+//     `// @ts-nocheck\n\nimport * as ${msgpackrName} from "msgpackr";`,
+//     versionVar + version2Var,
+//     bagBody.replace(/extends [A-Za-z]{1}/, ""),
+//     spinRulesBody,
+//     cacheBody,
+//     constantsBody,
+//     zenithStaticBody.replace(/extends [A-Za-z]{1}/, ""),
+//     counterBody.replace(/extends [A-Za-z]{1}/, ""),
+//     mainBody.replace(/extends [A-Za-z]{1}/, ""),
+//     "const n = ",
+//     await fs.readFile(path.join(__dirname, "bits.js")),
+//   ].join("\n\n") +
+//   result +
+//   `export { ${codecName} as Codec };`;
 
 const formatted = (
   await format(result, {

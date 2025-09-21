@@ -10,6 +10,7 @@ import type {
 import type { Plugin } from "..";
 import { findVariable } from "eslint-utils";
 import * as walk from "acorn-walk";
+import { generate } from "astring";
 
 export const buildObjects = (): Plugin => ({
   name: "Build Objects",
@@ -45,6 +46,9 @@ export const buildObjects = (): Plugin => ({
         if (defNode.init?.type !== "ObjectExpression") {
           return;
         }
+
+				
+				if (getScope(defNode) !== scope) return;
 
         const props = (defNode.init as ObjectExpression).properties;
 

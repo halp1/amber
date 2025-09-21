@@ -79,7 +79,7 @@ export const deobfuscate = async (options: {
     ancestryMap: nodeAncestryMap,
     scopeManager,
     getScope: (node: Node) =>
-      [node, ...nodeAncestryMap.get((node as any)._id)!]
+      [...nodeAncestryMap.get((node as any)._id)!.toReversed()]
         .map((n) => scopeManager.acquire(n as any, true))
         .find((s) => s),
     context,
