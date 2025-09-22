@@ -40,7 +40,9 @@ export const evaluateExpressions = (): Plugin => ({
       Object.assign(node, {
         type: "Literal",
         value: result,
-        raw: JSON.stringify(result),
+        raw: JSON.stringify(result, (key, value) =>
+          typeof value === "bigint" ? value.toString() : value
+        ),
       } as Expression);
     });
   },

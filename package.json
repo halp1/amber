@@ -12,12 +12,14 @@
     "@prettier/sync": "^0.6.1",
     "@types/eslint-scope": "^8.3.2",
     "@types/eslint-utils": "^3.0.5",
+    "@types/jsdom": "^21.1.7",
     "@typescript-eslint/parser": "^8.44.0",
     "acorn": "^8.15.0",
     "acorn-walk": "^8.3.4",
     "astring": "^1.9.0",
     "eslint-scope": "^8.4.0",
     "eslint-utils": "^3.0.0",
+    "jsdom": "^27.0.0",
     "msgpackr": "^1.11.5",
     "prettier": "^3.6.2"
   }

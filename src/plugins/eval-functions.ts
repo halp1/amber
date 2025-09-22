@@ -125,11 +125,11 @@ export const evalFunctions = (): Plugin => ({
       let raw = "";
 
       // start recursively pulling in function definitions
-      if (defNode) {
+      if (defNode && defNode.type === "FunctionDeclaration") {
         // if (defNode.params.length !== 5) return false;
         const scopingCode = bringFunctionInScope(defNode);
         if (scopingCode) raw = scopingCode;
-      }
+      } else return false;
 
       raw += "\n" + definitions.join(";\n");
       raw += `\n${generate(node)};`;

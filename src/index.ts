@@ -37,10 +37,11 @@ export const deobfuscate = async (options: {
     type: "plugin" | "system";
     description: string;
   }) => void;
+  preRun?: boolean;
 }): Promise<string> => {
   const context = options.initialContext ?? vm.createContext({});
   vm.runInContext(options.initializerSource ?? "", context);
-  vm.runInContext(options.source, context);
+  if (options.preRun) vm.runInContext(options.source, context);
 
   let scopeManager!: ReturnType<typeof analyze>;
   let nodeAncestryMap = new Map<number, Node[]>();
@@ -103,7 +104,7 @@ export const deobfuscate = async (options: {
     type: "system",
     description: "Formatting output",
   });
-	
+
   return await format(
     generate(ast as any),
     options.prettierConfig ?? { parser: "babel" }
