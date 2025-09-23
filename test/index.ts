@@ -115,7 +115,6 @@ let result = await deobfuscate({
     simplifySequences(),
     buildObjects(),
     swapMembers(),
-    swapMembers(),
     evaluateIfStatements(),
     evaluateExpressions(),
     // tetrio shit

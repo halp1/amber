@@ -15,6 +15,7 @@ import type { Plugin } from "..";
 export const swapMembers = (): Plugin => ({
   name: "Swap Member Expressions",
   apply({ context, ast, ancestryMap, getScope, refresh }) {
+    let changed = false;
     const handleMemberExpression = (node: MemberExpression) => {
       if (node.property.type === "Literal" && typeof node.property.value !== "string")
         return;
@@ -30,6 +31,7 @@ export const swapMembers = (): Plugin => ({
         const def2 = findVariable(scope2!, defNode.init);
         const defNode2 = def2?.defs?.[0]?.node as VariableDeclarator;
         if (defNode2 && defNode2.init?.type === "ObjectExpression") {
+          changed = true;
           Object.assign(defNode.init, defNode2.init);
         }
       }
@@ -38,6 +40,7 @@ export const swapMembers = (): Plugin => ({
 
       if (node.property.type === "SequenceExpression") {
         // replace with just the last expression
+        changed = true;
         Object.assign(node, {
           ...node,
           property: node.property.expressions.at(-1)!,
@@ -59,6 +62,7 @@ export const swapMembers = (): Plugin => ({
 
       if (prop && prop.type === "Property") {
         if (prop.value.type === "Literal") {
+          changed = true;
           Object.assign(node, {
             type: "Literal",
             value: prop.value.value,
@@ -75,6 +79,7 @@ export const swapMembers = (): Plugin => ({
           const args = (parent as CallExpression).arguments;
           if (!args.every((a) => a.type === "Literal" || a.type === "MemberExpression")) {
             const func = prop.value;
+            
             if (
               func.body.body.length !== 1 &&
               func.body.body[0].type !== "ReturnStatement"
@@ -90,11 +95,13 @@ export const swapMembers = (): Plugin => ({
                 Identifier(idNode) {
                   if (!paramNames.includes(idNode.name)) return;
                   const index = paramNames.indexOf(idNode.name);
+                  changed = true;
                   Object.assign(idNode, args[index]);
                 },
               });
             else return;
 
+            changed = true;
             Object.assign(parent, arg);
             // for some reason this fucks this up real bad so we have to rebuild ancestry
             refresh();
@@ -120,11 +127,13 @@ export const swapMembers = (): Plugin => ({
                     Identifier(idNode) {
                       if (!paramNames.includes(idNode.name)) return;
                       const index = paramNames.indexOf(idNode.name);
+                      changed = true;
                       Object.assign(idNode, args[index]);
                     },
                   });
                 else return;
 
+                changed = true;
                 Object.assign(parent, ret.argument);
                 return;
               }
@@ -148,9 +157,10 @@ export const swapMembers = (): Plugin => ({
               const src = val.toString();
               const ast = parse(src, { ecmaVersion: 2022, sourceType: "module" });
               const node = ast.body[0];
-
+              changed = true;
               Object.assign(parent, node);
             } else {
+              changed = true;
               Object.assign(parent, {
                 type: "Literal",
                 value: val,
@@ -166,10 +176,22 @@ export const swapMembers = (): Plugin => ({
         }
       }
     };
+
     walk.simple(ast as any, {
-      MemberExpression(node) {
-        handleMemberExpression(node);
+      BlockStatement(node) {
+        node.body = node.body.filter((n) => n.type !== "EmptyStatement");
       },
     });
+
+    do {
+      changed = false;
+      walk.simple(ast as any, {
+        MemberExpression(node) {
+          handleMemberExpression(node);
+        },
+      });
+    } while (changed);
+
+    return ast;
   },
 });

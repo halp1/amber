@@ -12,13 +12,16 @@ import { findVariable } from "eslint-utils";
 import { generate } from "astring";
 import vm from "node:vm";
 import prettierSync from "@prettier/sync";
+import { randomUUID } from "node:crypto";
 
 export const evalFunctions = (): Plugin => ({
   name: "Eval Functions",
   apply({ context, ast, ancestryMap, getScope }) {
+    let rejectionKey = randomUUID();
+
     const bringFunctionInScope = (node: FunctionDeclaration) => {
       const parent = ancestryMap.get(node._id!)?.at(-2);
-      if (!parent || parent.type === "Program") return false;
+      if (!parent || parent.type === "Program") return;
 
       const params = node.params as Identifier[];
 
@@ -122,7 +125,7 @@ export const evalFunctions = (): Plugin => ({
         });
       });
 
-      if (abort) return false;
+      if (abort) return rejectionKey;
 
       const scope = getScope(node);
       const def = findVariable(scope!, node.callee as Identifier);
@@ -133,58 +136,67 @@ export const evalFunctions = (): Plugin => ({
 
       // start recursively pulling in function definitions
       if (defNode && defNode.type === "FunctionDeclaration") {
-        // if (defNode.params.length !== 5) return false;
+        // if (defNode.params.length !== 5) return rejectionKey;
         const scopingCode = bringFunctionInScope(defNode);
         if (scopingCode) raw = scopingCode;
-      } else return false;
+      } else if (!(callee.name in context)) return rejectionKey;
 
       raw += "\n" + definitions.join(";\n");
       raw += `\n${generate(node)};`;
 
       try {
         const res = vm.runInContext(raw, customContext);
+        // console.log("EVAL", generate(node), "->", res);
         return res;
       } catch (e) {
         // console.error("Code for below error:");
         // console.log(prettierSync.format(raw, { parser: "typescript" }));
+        // console.log(raw);
         // console.error(e);
-				// console.warn("(this is likely dead code)")
-        return false;
+        // console.warn("(this is likely dead code)")
+        return rejectionKey;
       }
     };
 
-    walk.simple(ast as any, {
-      CallExpression(node) {
-        if (!node.callee || !node.arguments) return;
-        if (node.arguments.length < 1) return;
-        if (
-          !node.arguments.every(
-            (a) =>
-              a.type === "Literal" ||
-              a.type === "Identifier" ||
-              a.type === "UnaryExpression" ||
-              a.type === "BinaryExpression" ||
-              a.type === "AssignmentExpression"
+    let change = true;
+    do {
+      change = false;
+      walk.simple(ast as any, {
+        CallExpression(node) {
+          if (!node.callee || !node.arguments) return;
+          if (node.arguments.length < 1) return;
+          if (
+            !node.arguments.every(
+              (a) =>
+                a.type === "Literal" ||
+                a.type === "Identifier" ||
+                a.type === "UnaryExpression" ||
+                a.type === "BinaryExpression" ||
+                a.type === "AssignmentExpression" ||
+                a.type === "MemberExpression"
+            )
           )
-        )
-          return;
+            return;
 
-        const val = evalCall(node);
-        if (val === false) return;
-        if (
-          typeof val !== "string" &&
-          typeof val !== "number" &&
-          typeof val !== "boolean"
-        ) {
-          return;
-        }
+          const val = evalCall(node);
+          if (val === rejectionKey) return;
+          if (
+            typeof val !== "string" &&
+            typeof val !== "number" &&
+            typeof val !== "boolean"
+          ) {
+            return;
+          }
 
-        Object.assign(node, {
-          type: "Literal",
-          value: val,
-          raw: JSON.stringify(val),
-        });
-      },
-    });
+          change = true;
+
+          Object.assign(node, {
+            type: "Literal",
+            value: val,
+            raw: JSON.stringify(val),
+          });
+        },
+      });
+    } while (change);
   },
 });

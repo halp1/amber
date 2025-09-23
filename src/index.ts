@@ -19,9 +19,9 @@ export interface Plugin {
     ancestryMap: Map<number, Node[]>;
     scopeManager: ReturnType<typeof analyze>;
     getScope: (node: Node) => Scope<Variable<Reference>, Reference> | null | undefined;
-    refresh: () => void;
+    refresh: (ast?: ReturnType<typeof parse>) => void;
     context: vm.Context;
-  }): void;
+  }): ReturnType<typeof parse> | void;
 }
 
 export const deobfuscate = async (options: {
@@ -48,7 +48,7 @@ export const deobfuscate = async (options: {
   let scopeManager!: ReturnType<typeof analyze>;
   let nodeAncestryMap = new Map<number, Node[]>();
 
-  const ast = parse(
+  let ast = parse(
     options.source,
     options.parseConfig ?? {
       sourceType: "module",
@@ -56,15 +56,18 @@ export const deobfuscate = async (options: {
     }
   );
 
-  let refresh = () => {
+  let refresh = (_ast = ast) => {
+		ast = input.ast = _ast;
     scopeManager = analyze(
-      ast as any,
+      _ast as any,
       options.parseConfig ??
         ({
           sourceType: "module",
           ecmaVersion: 2022,
         } as any)
     );
+
+		nodeAncestryMap.clear();
 
     let nextID = 0;
 
@@ -75,19 +78,20 @@ export const deobfuscate = async (options: {
     });
   };
 
-  refresh();
-
+	
   const input: Parameters<Plugin["apply"]>[0] = {
-    ast,
+		ast,
     ancestryMap: nodeAncestryMap,
     scopeManager,
     getScope: (node: Node) =>
       [...nodeAncestryMap.get((node as any)._id)!.toReversed()]
-        .map((n) => scopeManager.acquire(n as any, true))
-        .find((s) => s),
+		.map((n) => scopeManager.acquire(n as any, true))
+		.find((s) => s),
     context,
     refresh,
   };
+	
+	refresh();
 
   options.plugins.forEach((plugin, idx) => {
     options.onProgress?.({
@@ -97,7 +101,8 @@ export const deobfuscate = async (options: {
       description: plugin.name,
     });
 
-    plugin.apply(input);
+    const res = plugin.apply(input);
+    if (res) ast = input.ast = res;
   });
 
   options.onProgress?.({

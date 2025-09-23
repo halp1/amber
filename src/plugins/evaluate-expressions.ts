@@ -19,6 +19,8 @@ export const evaluateExpressions = (): Plugin => ({
         "ParenthesizedExpression",
         "SequenceExpression",
         "UnaryExpression",
+        "ArrayExpression",
+        "ObjectExpression",
       ];
 
       let valid = true;
@@ -35,15 +37,17 @@ export const evaluateExpressions = (): Plugin => ({
       if (!valid) return;
 
       // evaluate!
-      const result: boolean = vm.runInContext(generate(node), context);
+      try {
+        const result: boolean = vm.runInContext(generate(node), context);
 
-      Object.assign(node, {
-        type: "Literal",
-        value: result,
-        raw: JSON.stringify(result, (key, value) =>
-          typeof value === "bigint" ? value.toString() : value
-        ),
-      } as Expression);
+        Object.assign(node, {
+          type: "Literal",
+          value: result,
+          raw: JSON.stringify(result, (key, value) =>
+            typeof value === "bigint" ? value.toString() : value
+          ),
+        } as Expression);
+      } catch {}
     });
   },
 });

@@ -75,24 +75,42 @@ let result = await deobfuscate({
   preRun: true,
   plugins: [
     evalFunctions(),
-    // mergeStrings(),
-    // simplifySequences(),
-    // buildObjects(),
-    // swapMembers(),
-    // swapMembers(),
-    // evaluateIfStatements(),
-    // evaluateExpressions(),
-    // removeUnusedDeclarations(),
-    // swapComputedKeys(),
-    // unwrapBlockStatements(),
-    // swapMembers(),
-    // inlineVariables(),
-    // removeUselessStatements(),
-    // unwrapSequences(),
-    // mergeStrings(),
-    // swapComputedKeys(),
-    // simplifyIfStatements(),
-    // unwrapSequences(),
+    mergeStrings(),
+    simplifySequences(),
+    buildObjects(),
+    removeUnusedDeclarations(),
+    swapMembers(),
+    evaluateIfStatements(),
+    evaluateExpressions(),
+		swapComputedKeys(),
+    // tetrio shit
+    {
+      name: "Remove tetrio-specific garbage",
+      apply({ ast }) {
+        walk.simple(ast as any, {
+          CallExpression(node) {
+            const expr = /(\w+)\.push\(\1\.shift\(\)\);/;
+            if (expr.test(generate(node))) {
+              Object.assign(node, {
+                type: "EmptyStatement",
+                start: 0,
+                end: 0,
+              });
+            }
+          },
+        });
+      },
+    },
+    removeUnusedDeclarations(),
+    unwrapBlockStatements(),
+    swapMembers(),
+    inlineVariables(),
+    removeUselessStatements(),
+    unwrapSequences(),
+    mergeStrings(),
+    swapComputedKeys(),
+    simplifyIfStatements(),
+    unwrapSequences(),
   ],
 });
 
