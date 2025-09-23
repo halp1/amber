@@ -37,6 +37,7 @@ import { format } from "prettier";
 import path from "node:path";
 import { logger } from "./logger";
 import { findVariable } from "eslint-utils";
+import { parse } from "acorn";
 
 const log = logger("DEOBF");
 
@@ -93,8 +94,10 @@ context.global = context;
 context.globalThis = context;
 context.tetrio = context;
 
+// await fs.writeFile("amadeus.js", amadeus, "utf-8");
+
 let result = await deobfuscate({
-  source: "const e = Buffer;\n" + amadeus,
+  source: amadeus,
   initializerSource: utils,
   initialContext: vm.createContext(context),
   prettierConfig,
@@ -146,8 +149,17 @@ let result = await deobfuscate({
     unwrapSequences(),
     {
       name: "Swap out e for Buffer",
-      apply({ ast, getScope }) {
+      apply({ ast, getScope, refresh }) {
         try {
+          const declaration = "const e = Buffer";
+          const declarationNode = parse(declaration, {
+            sourceType: "module",
+            ecmaVersion: 2022,
+          }).body[0];
+          ast.body.splice(0, 0, declarationNode as any);
+
+					refresh();
+
           walk.simple(ast as any, {
             VariableDeclarator(node) {
               if (node.id.type !== "Identifier" || node.id.name !== "e") return;
@@ -172,9 +184,9 @@ let result = await deobfuscate({
     {
       name: "Trim garbage",
       apply({ ast }) {
-        ast.body.splice(ast.body.length - 4, 4);
-        // and the first 3 also
-        ast.body.splice(0, 4);
+        ast.body.splice(ast.body.length - 5, 5);
+        // and the first 5 also
+        ast.body.splice(0, 6);
       },
     },
   ],

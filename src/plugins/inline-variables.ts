@@ -1,4 +1,9 @@
-import type { Identifier, VariableDeclaration } from "acorn";
+import type {
+  Expression,
+  Identifier,
+  VariableDeclaration,
+  VariableDeclarator,
+} from "acorn";
 import * as walk from "acorn-walk";
 import { findVariable } from "eslint-utils";
 import type { Plugin } from "..";
@@ -16,6 +21,20 @@ export const inlineVariables = (): Plugin => ({
           const def = findVariable(scope!, node.id as Identifier);
           if (
             node.init &&
+            (
+              [
+                "Literal",
+                "ObjectExpression",
+                "ArrayExpression",
+                "FunctionExpression",
+                "ArrowFunctionExpression",
+                "NewExpression",
+                "Identifier",
+                "NewExpression",
+              ] satisfies NonNullable<
+                VariableDeclarator["init"]
+              >["type"][] as NonNullable<VariableDeclarator["init"]>["type"][]
+            ).includes(node.init.type) && // only inline simple things
             def?.references?.filter((r) => r.isRead()).length === 1 &&
             def?.references?.filter((r) => r.isWrite()).length === 1
           ) {

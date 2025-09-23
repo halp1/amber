@@ -11,6 +11,7 @@ import type {
 import { findVariable } from "eslint-utils";
 import { generate } from "astring";
 import vm from "node:vm";
+import prettierSync from "@prettier/sync";
 
 export const evalFunctions = (): Plugin => ({
   name: "Eval Functions",
@@ -45,7 +46,7 @@ export const evalFunctions = (): Plugin => ({
               scopingCode += code + "\n";
             }
           } else {
-            scopingCode += "let " + generate(defNode) + ";\n";
+            scopingCode += generate(defNode) + ";\n";
           }
         },
       });
@@ -64,6 +65,7 @@ export const evalFunctions = (): Plugin => ({
       if (!callee.name) return undefined;
 
       let definitions: string[] = [];
+      let definedNodes = new Set<number>();
 
       /** adds a variable to the list of definitions. e.x. If we have s(y, 0, 0, 915) we need `y` */
       const define = (node: Identifier) => {
@@ -71,6 +73,11 @@ export const evalFunctions = (): Plugin => ({
         const def = findVariable(scope!, node);
 
         const defNode = def?.defs?.[0]?.node as Node;
+
+        if (!defNode) return;
+
+        if (definedNodes.has(defNode._id!)) return;
+        definedNodes.add(defNode._id!);
 
         // the script sometimes detects deobfuscation functoins being called inside other deobfuscation functions, avoid this
         if (
@@ -135,11 +142,14 @@ export const evalFunctions = (): Plugin => ({
       raw += `\n${generate(node)};`;
 
       try {
-        return vm.runInContext(raw, customContext);
+        const res = vm.runInContext(raw, customContext);
+        return res;
       } catch (e) {
-        console.log("Code for below error:");
-        console.log(raw);
-        throw e;
+        // console.error("Code for below error:");
+        // console.log(prettierSync.format(raw, { parser: "typescript" }));
+        // console.error(e);
+				// console.warn("(this is likely dead code)")
+        return false;
       }
     };
 

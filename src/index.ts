@@ -40,8 +40,10 @@ export const deobfuscate = async (options: {
   preRun?: boolean;
 }): Promise<string> => {
   const context = options.initialContext ?? vm.createContext({});
-  vm.runInContext(options.initializerSource ?? "", context);
-  if (options.preRun) vm.runInContext(options.source, context);
+  vm.runInContext(
+    (options.initializerSource ?? "") + ";" + (options.preRun ? options.source : ""),
+    context
+  );
 
   let scopeManager!: ReturnType<typeof analyze>;
   let nodeAncestryMap = new Map<number, Node[]>();

@@ -3,7 +3,9 @@ import { format } from "prettier";
 
 const input = await fs.readFile("tetrio.js", "utf-8");
 
-const start = input.indexOf(".init(),") - 2;
+const start =
+  input.indexOf("this.self.iom.SetScoped(!0))}}") +
+  "this.self.iom.SetScoped(!0))}}".length;
 
 const end = input.search(/class\s[a-z]{2}{/);
 

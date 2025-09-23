@@ -53,7 +53,9 @@ const prettierConfig: Prettier.Options = {
   experimentalTernaries: false,
 };
 
-const dom = new JSDOM();
+const dom = new JSDOM("", {
+  url: "https://tetr.io",
+});
 
 export const context: any = dom.window;
 
@@ -73,24 +75,24 @@ let result = await deobfuscate({
   preRun: true,
   plugins: [
     evalFunctions(),
-    mergeStrings(),
-    simplifySequences(),
-    buildObjects(),
-    swapMembers(),
-    swapMembers(),
-    evaluateIfStatements(),
-    evaluateExpressions(),
-    removeUnusedDeclarations(),
-    swapComputedKeys(),
-    unwrapBlockStatements(),
-    swapMembers(),
-    inlineVariables(),
-    removeUselessStatements(),
-    unwrapSequences(),
-    mergeStrings(),
-    swapComputedKeys(),
-    simplifyIfStatements(),
-    unwrapSequences(),
+    // mergeStrings(),
+    // simplifySequences(),
+    // buildObjects(),
+    // swapMembers(),
+    // swapMembers(),
+    // evaluateIfStatements(),
+    // evaluateExpressions(),
+    // removeUnusedDeclarations(),
+    // swapComputedKeys(),
+    // unwrapBlockStatements(),
+    // swapMembers(),
+    // inlineVariables(),
+    // removeUselessStatements(),
+    // unwrapSequences(),
+    // mergeStrings(),
+    // swapComputedKeys(),
+    // simplifyIfStatements(),
+    // unwrapSequences(),
   ],
 });
 
