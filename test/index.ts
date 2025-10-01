@@ -155,9 +155,12 @@ let result = await deobfuscate({
             sourceType: "module",
             ecmaVersion: 2022,
           }).body[0];
+          walk.full(declarationNode as any, (node) => {
+            (node as any).range = [node.start, node.end];
+          });
           ast.body.splice(0, 0, declarationNode as any);
 
-					refresh();
+          refresh();
 
           walk.simple(ast as any, {
             VariableDeclarator(node) {
@@ -165,7 +168,7 @@ let result = await deobfuscate({
               const scope = getScope(node);
               if (!scope) return;
 
-              const def = findVariable(scope!, node.id as any);
+              const def = findVariable(scope!, node.id);
 
               def?.references?.forEach((r) => {
                 if (r.isWrite()) return;

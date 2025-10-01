@@ -38,7 +38,11 @@ export const evaluateExpressions = (): Plugin => ({
 
       // evaluate!
       try {
-        const result: boolean = vm.runInContext(generate(node), context);
+				let str = generate(node);
+				if (node.type === 'ObjectExpression') {
+					str = `(${str})`;
+				}
+        const result: boolean = vm.runInContext(str, context);
 
         Object.assign(node, {
           type: "Literal",
