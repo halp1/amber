@@ -1,4 +1,4 @@
-import type { BlockStatement, ExpressionStatement, ReturnStatement } from "acorn";
+import type { BlockStatement, ExpressionStatement, ReturnStatement, ThrowStatement } from "acorn";
 import type { Plugin } from "..";
 import * as walk from "acorn-walk";
 
@@ -46,6 +46,47 @@ export const unwrapSequences = (): Plugin => ({
               }));
             statements.push({
               type: "ReturnStatement",
+              argument: seq.expressions.at(-1)!,
+              start: 0,
+              end: 0,
+            });
+            const parent = ancestryMap.get(node._id!)!.at(-2)!;
+            if (parent.type !== "BlockStatement") {
+              // need to wrap in a block statement
+              const block: BlockStatement = {
+                type: "BlockStatement",
+                body: statements,
+                start: 0,
+                end: 0,
+              };
+              Object.assign(node, block);
+            } else {
+              // can just replace the return statement with multiple statements
+              const idx = (parent as BlockStatement).body.indexOf(node);
+              (parent as BlockStatement).body.splice(idx, 1, ...statements);
+            }
+          }
+        }
+      },
+    });
+
+    // case 2.5: sequences in a throw
+    walk.simple(ast as any, {
+      ThrowStatement(node) {
+        if (node.argument?.type === "SequenceExpression") {
+          const seq = node.argument;
+          if (seq.expressions.length > 1) {
+            // turn into multiple expression statements, with the last one being the return value
+            const statements: (ExpressionStatement | ThrowStatement)[] = seq.expressions
+              .slice(0, -1)
+              .map((expr) => ({
+                type: "ExpressionStatement" as const,
+                expression: expr,
+                start: 0,
+                end: 0,
+              }));
+            statements.push({
+              type: "ThrowStatement",
               argument: seq.expressions.at(-1)!,
               start: 0,
               end: 0,

@@ -6,7 +6,9 @@ import {
   cacheBody,
   constantsBody,
   counterBody,
+  engineBody,
   mainBody,
+  parentBody,
   spinRulesBody,
   utils,
   version2Var,
@@ -39,7 +41,7 @@ import { logger } from "./logger";
 import { findVariable } from "eslint-utils";
 import { parse } from "acorn";
 
-const log = logger("DEOBF");
+const log = logger("AMBER");
 
 const prettierConfig: Prettier.Options = {
   parser: "typescript",
@@ -94,7 +96,7 @@ context.global = context;
 context.globalThis = context;
 context.tetrio = context;
 
-// await fs.writeFile("amadeus.js", amadeus, "utf-8");
+// await fs.writeFile("amadeus.js", utils + "\n" + amadeus, "utf-8");
 
 let result = await deobfuscate({
   source: amadeus,
@@ -183,14 +185,8 @@ let result = await deobfuscate({
         } catch {}
       },
     },
-    {
-      name: "Trim garbage",
-      apply({ ast }) {
-        ast.body.splice(ast.body.length - 5, 5);
-        // and the first 5 also
-        ast.body.splice(0, 6);
-      },
-    },
+    // inlineVariables(),
+    unwrapBlockStatements(),
   ],
 });
 
@@ -206,12 +202,14 @@ const codecName = result.slice(result.indexOf(".SetMsgpackr") - 2).slice(0, 2);
 // some more tetrio-specific initializers
 result =
   [
-    `// @ts-nocheck\n\nimport * as ${msgpackrName} from "msgpackr";`,
+    `/* eslint-disable */\n// @ts-nocheck\n\nimport * as ${msgpackrName} from "msgpackr";`,
     versionVar + version2Var,
     bagBody.replace(/extends [A-Za-z]{1}/, ""),
     spinRulesBody,
     cacheBody,
     constantsBody,
+		parentBody,
+		engineBody,
     zenithStaticBody.replace(/extends [A-Za-z]{1}/, ""),
     counterBody.replace(/extends [A-Za-z]{1}/, ""),
     mainBody.replace(/extends [A-Za-z]{1}/, ""),

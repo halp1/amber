@@ -16,7 +16,6 @@ class Bits {
     this._offset = 0;
   }
 
-  // ---------- Static factory methods ----------
   static alloc(size, fill, encoding) {
     return new Bits(Buffer.alloc(size, fill, encoding));
   }
@@ -25,7 +24,6 @@ class Bits {
     return new Bits(Buffer.from(data, encoding, length));
   }
 
-  // ---------- Getters / Setters ----------
   get eof() {
     return this._offset === this._length;
   }
@@ -53,7 +51,6 @@ class Bits {
     return this._length - this._offset;
   }
 
-  // ---------- Instance methods ----------
   clear(fill = 0) {
     this.buffer.fill(fill);
     this._offset = 0;

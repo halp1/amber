@@ -106,7 +106,9 @@ const constantsStart = input.indexOf("={minotypes:") - 7;
 const constantsEnd = trace(input, constantsStart + "const w={minotypes:".length);
 const constantsBody = input.slice(constantsStart, constantsEnd) + ";";
 
-const cacheBody = `function x(e){const t=Object.prototype.toString.call(e);return x.cached[t]?x.cached[t]:(x.cached[t]=t.substring(8,t.length-1).toLowerCase());}x.cached={};`;
+const cacheNameStart = input.search(/\b[a-zA-Z]\.cached=\{\}/);
+const cacheName = input.slice(cacheNameStart, cacheNameStart + 1)
+const cacheBody = `function ${cacheName}(e){const t=Object.prototype.toString.call(e);return ${cacheName}.cached[t]?${cacheName}.cached[t]:(${cacheName}.cached[t]=t.substring(8,t.length-1).toLowerCase());}${cacheName}.cached={};`;
 
 const versionString = "version:{default:";
 const versionStart = input.indexOf(versionString, mainStart);
