@@ -18,8 +18,9 @@ export const buildObjects = (): Plugin => ({
     walk.simple(ast as any, {
       MemberExpression(node) {
         if (
-          (node.property.type === "Literal" && typeof node.property.value !== "string") ||
-          !node.computed
+          node.property.type === "Literal" &&
+          typeof node.property.value !== "string"
+          // || !node.computed
         )
           return;
 
@@ -29,6 +30,8 @@ export const buildObjects = (): Plugin => ({
 
         if (parent.type !== "AssignmentExpression") return;
         if ((parent as AssignmentExpression).left !== node) return;
+        // functions must be executed in the correct order
+        if ((parent as AssignmentExpression).right.type === "CallExpression") return;
 
         if (node.property.type === "SequenceExpression") {
           // replace with just the last expression
@@ -38,8 +41,14 @@ export const buildObjects = (): Plugin => ({
           });
         }
 
-        const scope = getScope(node.object);
-        const def = findVariable(scope!, node.object as Identifier);
+        const scope = getScope(parent);
+
+        let def: ReturnType<typeof findVariable>;
+        try {
+          def = findVariable(scope!, node.object as Identifier);
+        } catch {
+          return;
+        }
         const defNode = def?.defs?.[0]?.node as VariableDeclarator;
         if (!defNode) return;
 
@@ -47,8 +56,41 @@ export const buildObjects = (): Plugin => ({
           return;
         }
 
-				
-				if (getScope(defNode) !== scope) return;
+        if (getScope(defNode) !== scope) return;
+
+        // ensure that the assignment value is not dependent on the object itself or other variables defined later
+
+        try {
+          if (
+            (parent as AssignmentExpression).right.type !== "FunctionExpression" &&
+            (parent as AssignmentExpression).right.type !== "ArrowFunctionExpression"
+          ) {
+            walk.full((parent as AssignmentExpression).right as any, (n) => {
+              if (n.type === "Identifier") {
+                const scope = getScope(n);
+                const variable = findVariable(scope!, n as Identifier);
+                const source = variable?.defs?.[0]?.node as VariableDeclarator;
+                if (!source) return;
+
+                // case 1 - self reference
+                if (source === defNode) {
+                  throw new Error("Self reference");
+                }
+
+                // case 2: defined later
+                if (getScope(source) === scope) {
+                  walk.full(scope?.block as any, (sn) => {
+                    if (sn === source) {
+                      throw new Error("Defined later");
+                    }
+                  });
+                }
+              }
+            });
+          }
+        } catch {
+          return;
+        }
 
         const props = (defNode.init as ObjectExpression).properties;
 

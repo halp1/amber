@@ -4,6 +4,7 @@ export * from "./eval-functions";
 export * from "./evaluate-ifs";
 export * from "./inline-variables";
 export * from "./merge-strings";
+export * from "./rebuild";
 export * from "./remove-unused";
 export * from "./remove-useless";
 export * from "./simplify-ifs";

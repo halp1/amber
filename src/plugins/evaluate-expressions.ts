@@ -20,7 +20,7 @@ export const evaluateExpressions = (): Plugin => ({
         "SequenceExpression",
         "UnaryExpression",
         "ArrayExpression",
-        "ObjectExpression",
+        // "ObjectExpression",
       ];
 
       let valid = true;

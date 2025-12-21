@@ -1,4 +1,4 @@
-import type { BlockStatement, ExpressionStatement, ReturnStatement, ThrowStatement } from "acorn";
+import type { BlockStatement, ExpressionStatement, Program, ReturnStatement, SwitchCase, ThrowStatement } from "acorn";
 import type { Plugin } from "..";
 import * as walk from "acorn-walk";
 
@@ -8,24 +8,36 @@ export const unwrapSequences = (): Plugin => ({
     // case 1: most basic version, sequences just sitting there as a full expression
     walk.simple(ast as any, {
       ExpressionStatement(node) {
-        if (node.expression.type === "SequenceExpression") {
-          const seq = node.expression;
-          if (seq.expressions.length > 1) {
-            // turn into multiple expression statements
-            const statements = seq.expressions.map((expr) => ({
-              type: "ExpressionStatement" as const,
-              expression: expr,
-              start: 0,
-              end: 0,
-            }));
-            Object.assign(node, {
-              type: "BlockStatement",
-              body: statements,
-              start: 0,
-              end: 0,
-            } satisfies BlockStatement);
-          }
+        if (node.expression.type !== "SequenceExpression") return;
+
+        const seq = node.expression;
+        if (seq.expressions.length <= 1) return;
+
+        const ancestors = ancestryMap.get((node as any)._id)!;
+        const parent = ancestors.at(-2)!;
+
+        let body: any[] | null = null;
+
+        if (parent.type === "Program") {
+          body = (parent as Program).body;
+        } else if (parent.type === "BlockStatement" || parent.type === "SwitchCase") {
+          body = (parent as Program).body ?? (parent as SwitchCase).consequent;
+        } else {
+          return;
         }
+
+        const index = body.indexOf(node);
+        if (index === -1) return;
+
+        const statements = seq.expressions.map((expr) => ({
+          type: "ExpressionStatement",
+          expression: expr,
+          start: node.start,
+          end: node.end,
+        }));
+
+        // 🔥 splice instead of wrap
+        body.splice(index, 1, ...statements);
       },
     });
 

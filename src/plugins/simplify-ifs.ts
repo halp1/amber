@@ -51,37 +51,37 @@ export const simplifyIfStatements = (): Plugin => ({
       });
     } while (changed);
 
-		// look for if statements with single if statements inside and merge them
-		do {
-			changed = false;
-			walk.simple(ast as any, {
-				IfStatement(node) {
-					if (
-						node.consequent.type === "BlockStatement" &&
-						node.consequent.body.length === 1 &&
-						node.consequent.body[0].type === "IfStatement" &&
-						!node.alternate
-					) {
-						const innerIf = node.consequent.body[0];
-						Object.assign(node, {
-							type: "IfStatement",
-							test: {
-								type: "LogicalExpression",
-								operator: "&&",
-								left: node.test,
-								right: innerIf.test,
-								start: 0,
-								end: 0,
-							},
-							consequent: innerIf.consequent,
-							alternate: innerIf.alternate,
-							start: 0,
-							end: 0,
-						});
-						changed = true;
-					}
-				},
-			});
-		} while (changed);
+    // look for if statements with single if statements inside and merge them
+    do {
+      changed = false;
+      walk.simple(ast as any, {
+        IfStatement(node) {
+          if (
+            node.consequent.type === "BlockStatement" &&
+            node.consequent.body.length === 1 &&
+            node.consequent.body[0].type === "IfStatement" &&
+            !node.alternate
+          ) {
+            const innerIf = node.consequent.body[0];
+            Object.assign(node, {
+              type: "IfStatement",
+              test: {
+                type: "LogicalExpression",
+                operator: "&&",
+                left: node.test,
+                right: innerIf.test,
+                start: 0,
+                end: 0,
+              },
+              consequent: innerIf.consequent,
+              alternate: innerIf.alternate,
+              start: 0,
+              end: 0,
+            });
+            changed = true;
+          }
+        },
+      });
+    } while (changed);
   },
 });

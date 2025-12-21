@@ -2,6 +2,7 @@ import type { Identifier, VariableDeclaration } from "acorn";
 import { findVariable } from "eslint-utils";
 import type { Plugin } from "..";
 import * as walk from "acorn-walk";
+import { generate } from "astring";
 
 export const removeUnusedDeclarations = (): Plugin => ({
   name: "Remove Unused Declarations",
@@ -15,7 +16,12 @@ export const removeUnusedDeclarations = (): Plugin => ({
       walk.simple(ast as any, {
         VariableDeclarator(node) {
           const scope = getScope(node.id);
-          const def = findVariable(scope!, node.id as Identifier);
+          let def: ReturnType<typeof findVariable>;
+          try {
+            def = findVariable(scope!, node.id as Identifier);
+          } catch {
+            return;
+          }
           if (def?.references?.every((r) => !r.isRead())) {
             // yes, we can remove it
             const parent = ancestryMap.get((node as any)._id)!.at(-2)!;

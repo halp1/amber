@@ -24,6 +24,7 @@ import {
   evaluateIfStatements,
   inlineVariables,
   mergeStrings,
+  rebuild,
   removeUnusedDeclarations,
   removeUselessStatements,
   simplifyIfStatements,
@@ -107,7 +108,7 @@ let result = await deobfuscate({
     sourceType: "module",
     ecmaVersion: 2022,
   },
-  onProgress({ step, total, type, description }) {
+  onProgress({ step, total, description }) {
     log.progress(description, step / total);
   },
   preRun: true,
@@ -115,6 +116,13 @@ let result = await deobfuscate({
     evalFunctions(),
     mergeStrings(),
     simplifySequences(),
+    unwrapSequences(),
+    simplifyIfStatements(),
+    rebuild({
+      sourceType: "module",
+      ecmaVersion: 2022,
+    }),
+    unwrapSequences(),
     buildObjects(),
     swapMembers(),
     evaluateIfStatements(),
@@ -148,6 +156,10 @@ let result = await deobfuscate({
     swapComputedKeys(),
     simplifyIfStatements(),
     unwrapSequences(),
+    buildObjects(),
+    swapMembers(),
+
+    evaluateExpressions(),
     {
       name: "Swap out e for Buffer",
       apply({ ast, getScope, refresh }) {
@@ -185,7 +197,107 @@ let result = await deobfuscate({
         } catch {}
       },
     },
-    // inlineVariables(),
+    {
+      name: "Unwrap Control Flow Flattening",
+      apply({ ast, getScope, ancestryMap }) {
+        const handleLoop = (node: any) => {
+          if (node.type === "WhileStatement") {
+            if (node.test.type !== "Literal" || node.test.value !== true) return;
+          } else if (node.type === "ForStatement") {
+            if (node.init || node.test || node.update) return;
+          } else {
+            return;
+          }
+
+          if (node.body.type !== "BlockStatement") return;
+
+          const switchStmt = node.body.body.find(
+            (s: any) => s.type === "SwitchStatement"
+          ) as any;
+          if (!switchStmt) return;
+
+          if (
+            switchStmt.discriminant.type !== "MemberExpression" ||
+            switchStmt.discriminant.property.type !== "UpdateExpression" ||
+            switchStmt.discriminant.property.operator !== "++"
+          ) {
+            return;
+          }
+
+          const arrayId = switchStmt.discriminant.object;
+          const indexId = switchStmt.discriminant.property.argument;
+
+          if (arrayId.type !== "Identifier" || indexId.type !== "Identifier") return;
+
+          const scope = getScope(node);
+          if (!scope) return;
+          const arrayVar = findVariable(scope, arrayId);
+          const indexVar = findVariable(scope, indexId);
+
+          if (!arrayVar || !indexVar) {
+            return;
+          }
+
+          const arrayDef = arrayVar.defs[0]?.node as any;
+
+          if (
+            !arrayDef ||
+            arrayDef.type !== "VariableDeclarator" ||
+            !arrayDef.init ||
+            arrayDef.init.type !== "CallExpression" ||
+            arrayDef.init.callee.property?.name !== "split" ||
+            arrayDef.init.callee.object.type !== "Literal"
+          ) {
+            return;
+          }
+
+          const splitString = arrayDef.init.callee.object.value;
+          const separator = arrayDef.init.arguments[0]?.value;
+
+          if (typeof splitString !== "string" || typeof separator !== "string") return;
+
+          const sequence = splitString.split(separator);
+
+          const cases = new Map<string, any[]>();
+          for (const c of switchStmt.cases) {
+            if (c.test && c.test.type === "Literal") {
+              cases.set(String(c.test.value), c.consequent);
+            }
+          }
+
+          const newBody: any[] = [];
+          for (const key of sequence) {
+            const statements = cases.get(key);
+            if (statements) {
+              const filtered = statements.filter(
+                (s: any) => s.type !== "ContinueStatement"
+              );
+              newBody.push(...filtered);
+            }
+          }
+
+          const parent = ancestryMap.get(node._id!)?.at(-2);
+          if (!parent) {
+            return;
+          }
+
+          if (parent.type === "BlockStatement" || parent.type === "Program") {
+            const body = (parent as any).body;
+            const index = body.indexOf(node);
+            if (index > -1) {
+              body.splice(index, 1, ...newBody);
+            }
+          }
+        };
+
+        walk.simple(ast as any, {
+          WhileStatement: handleLoop,
+          ForStatement: handleLoop,
+        });
+      },
+    },
+    removeUnusedDeclarations(),
+    inlineVariables(),
     unwrapBlockStatements(),
   ],
 });
@@ -202,22 +314,25 @@ const codecName = result.slice(result.indexOf(".SetMsgpackr") - 2).slice(0, 2);
 // some more tetrio-specific initializers
 result =
   [
-    `/* eslint-disable */\n// @ts-nocheck\n\nimport * as ${msgpackrName} from "msgpackr";`,
+    `/* eslint-disable */\n// @ts-nocheck\n\nimport * as ${msgpackrName} from "msgpackr";\nimport { strictShallowEqual } from "fast-equals";\n`,
     versionVar + version2Var,
     bagBody.replace(/extends [A-Za-z]{1}/, ""),
     spinRulesBody,
     cacheBody,
     constantsBody,
-		parentBody,
-		engineBody,
+    parentBody,
+    engineBody,
     zenithStaticBody.replace(/extends [A-Za-z]{1}/, ""),
     counterBody.replace(/extends [A-Za-z]{1}/, ""),
     mainBody.replace(/extends [A-Za-z]{1}/, ""),
-    "const n = ",
+		"export " + 
     await fs.readFile(path.join(__dirname, "bits.js")),
+    "const n = Bits;\n",
   ].join("\n\n") +
   result +
   `export { ${codecName} as Codec };`;
+
+result = result.replaceAll(/[a-zA-Z]{1}\.strictShallowEqual/g, "strictShallowEqual");
 
 const formatted = (
   await format(result, {

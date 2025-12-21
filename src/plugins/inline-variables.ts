@@ -7,6 +7,7 @@ import type {
 import * as walk from "acorn-walk";
 import { findVariable } from "eslint-utils";
 import type { Plugin } from "..";
+import { generate } from "astring";
 
 export const inlineVariables = (): Plugin => ({
   name: "Inline Single-Use Variables",
@@ -18,7 +19,14 @@ export const inlineVariables = (): Plugin => ({
       walk.simple(ast as any, {
         VariableDeclarator(node) {
           const scope = getScope(node.id);
-          const def = findVariable(scope!, node.id as Identifier);
+
+          let def: ReturnType<typeof findVariable>;
+          try {
+            def = findVariable(scope!, node.id as Identifier);
+          } catch {
+            return;
+          }
+					
           if (
             node.init &&
             (

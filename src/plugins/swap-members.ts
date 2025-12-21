@@ -22,13 +22,23 @@ export const swapMembers = (): Plugin => ({
       if (node.object.type !== "Identifier") return;
 
       const scope = getScope(node.object);
-      const def = findVariable(scope!, node.object);
+      let def: ReturnType<typeof findVariable>;
+      try {
+        def = findVariable(scope!, node.object);
+      } catch {
+        return;
+      }
       const defNode = def?.defs?.[0]?.node as VariableDeclarator;
       if (!defNode) return;
       if (defNode.init?.type === "Identifier") {
         // sometimes, we get n = {}, x = n, x['prop']. Handle this case
         const scope2 = getScope(defNode.init);
-        const def2 = findVariable(scope2!, defNode.init);
+        let def2: ReturnType<typeof findVariable>;
+        try {
+          def2 = findVariable(scope2!, defNode.init);
+        } catch {
+          return;
+        }
         const defNode2 = def2?.defs?.[0]?.node as VariableDeclarator;
         if (defNode2 && defNode2.init?.type === "ObjectExpression") {
           changed = true;
@@ -79,7 +89,7 @@ export const swapMembers = (): Plugin => ({
           const args = (parent as CallExpression).arguments;
           if (!args.every((a) => a.type === "Literal" || a.type === "MemberExpression")) {
             const func = prop.value;
-            
+
             if (
               func.body.body.length !== 1 &&
               func.body.body[0].type !== "ReturnStatement"
