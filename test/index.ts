@@ -103,7 +103,7 @@ let result = await deobfuscate({
   source: amadeus,
   initializerSource: utils,
   initialContext: vm.createContext(context),
-  prettierConfig,
+  // prettierConfig,
   parseConfig: {
     sourceType: "module",
     ecmaVersion: 2022,
