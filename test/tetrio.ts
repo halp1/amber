@@ -16,6 +16,7 @@ import {
   swapComputedKeys,
   swapMembers,
   unwrapBlockStatements,
+  unwrapIfStatements,
   unwrapSequences,
 } from "../src/plugins";
 import * as walk from "acorn-walk";
@@ -94,74 +95,14 @@ let result = await deobfuscate({
     log.progress(description, step / total);
   },
   plugins: [
-    evalFunctions(),
-    mergeStrings(),
-    simplifySequences(),
-    buildObjects(),
-    swapMembers(),
-    swapMembers(),
-    evaluateIfStatements(),
-    evaluateExpressions(),
-    // tetrio shit
-    {
-      name: "Remove tetrio-specific garbage",
-      apply({ ast }) {
-        walk.simple(ast as any, {
-          CallExpression(node) {
-            const expr = /(\w+)\.push\(\1\.shift\(\)\);/;
-            if (expr.test(generate(node))) {
-              Object.assign(node, {
-                type: "EmptyStatement",
-                start: 0,
-                end: 0,
-              });
-            }
-          },
-        });
-      },
-    },
-    removeUnusedDeclarations(),
-    swapComputedKeys(),
-    unwrapBlockStatements(),
-    swapMembers(),
-    inlineVariables(),
-    removeUselessStatements(),
-    unwrapSequences(),
-    mergeStrings(),
-    swapComputedKeys(),
-    simplifyIfStatements(),
-    unwrapSequences(),
+		unwrapSequences(),
+		unwrapIfStatements(),
   ],
 });
 
 log.success("Deobfuscation complete");
 
-const formatted = (
-  await format(result, {
-    parser: "typescript",
-    arrowParens: "always",
-    bracketSpacing: true,
-    endOfLine: "lf",
-    htmlWhitespaceSensitivity: "css",
-    insertPragma: false,
-    singleAttributePerLine: false,
-    bracketSameLine: false,
-    jsxBracketSameLine: false,
-    jsxSingleQuote: false,
-    printWidth: 90,
-    proseWrap: "preserve",
-    quoteProps: "as-needed",
-    requirePragma: false,
-    semi: true,
-    singleQuote: false,
-    tabWidth: 2,
-    trailingComma: "es5",
-    useTabs: false,
-    embeddedLanguageFormatting: "auto",
-    vueIndentScriptAndStyle: false,
-    experimentalTernaries: false,
-  })
-)
+const formatted = result
   .replaceAll("for (;;)", "while (true)")
   .replaceAll("!0", "true")
   .replaceAll("!1", "false");

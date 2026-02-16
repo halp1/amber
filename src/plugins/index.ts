@@ -12,4 +12,5 @@ export * from "./simplify-sequences";
 export * from "./swap-computed-keys";
 export * from "./swap-members";
 export * from "./unwrap-blocks";
+export * from "./unwrap-ifs";
 export * from "./unwrap-sequences";

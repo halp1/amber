@@ -314,7 +314,7 @@ const codecName = result.slice(result.indexOf(".SetMsgpackr") - 2).slice(0, 2);
 // some more tetrio-specific initializers
 result =
   [
-    `/* eslint-disable */\n// @ts-nocheck\n\nimport * as ${msgpackrName} from "msgpackr";\nimport { strictShallowEqual } from "fast-equals";\n`,
+    `/* eslint-disable */\n// @ts-nocheck\n\nimport { Buffer } from "buffer/index.js";\nimport * as ${msgpackrName} from "msgpackr";\nimport { strictShallowEqual } from "fast-equals";\n`,
     versionVar + version2Var,
     bagBody.replace(/extends [A-Za-z]{1}/, ""),
     spinRulesBody,
