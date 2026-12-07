@@ -4,8 +4,11 @@ import type { Plugin } from "..";
 export const mergeStrings = (): Plugin => ({
   name: "Merge Strings",
   apply({ ast }) {
-    walk.simple(ast as any, {
-      BinaryExpression(node) {
+    walk.ancestor(ast as any, {
+      BinaryExpression(node, _state, ancestors) {
+        // A bare string expression can become a directive in the generated source.
+        if (ancestors.at(-2)?.type === "ExpressionStatement") return;
+
         if (node.operator === "+") {
           const left =
             node.left.type === "Literal" && typeof node.left.value === "string"
