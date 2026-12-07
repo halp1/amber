@@ -2,4 +2,5 @@
 
 set -e
 
-bun deobfuscator.ts amadeus.js amadeus.deobf.js
+cd "$(dirname "$0")"
+exec bun test "$@"
