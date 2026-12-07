@@ -6,9 +6,12 @@ export const removeUselessStatements = (): Plugin => ({
   apply({ ast }) {
     walk.simple(ast as any, {
       ExpressionStatement(node) {
+        if ("directive" in node && typeof node.directive === "string") return;
+
         if (
           (node.expression.type === "UnaryExpression" &&
-            node.expression.operator === "void") ||
+            node.expression.operator === "void" &&
+            node.expression.argument.type === "Literal") ||
           node.expression.type === "Literal"
         ) {
           Object.assign(node, {
