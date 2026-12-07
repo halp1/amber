@@ -86,7 +86,6 @@ const source = await fs.readFile(path.join(__dirname, "tetrio.js"), "utf-8");
 let result = await deobfuscate({
   source,
   initialContext: vm.createContext(context),
-  prettierConfig,
   parseConfig: {
     sourceType: "module",
     ecmaVersion: 2022,
