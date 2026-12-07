@@ -2,7 +2,6 @@ import type { Identifier, VariableDeclaration } from "acorn";
 import { findVariable } from "eslint-utils";
 import type { Plugin } from "..";
 import * as walk from "acorn-walk";
-import { generate } from "astring";
 
 export const removeUnusedDeclarations = (): Plugin => ({
   name: "Remove Unused Declarations",
@@ -15,32 +14,35 @@ export const removeUnusedDeclarations = (): Plugin => ({
 
       walk.simple(ast as any, {
         VariableDeclarator(node) {
+          if (node.id.type !== "Identifier") return;
+          if (
+            node.init &&
+            node.init.type !== "Literal" &&
+            node.init.type !== "FunctionExpression" &&
+            node.init.type !== "ArrowFunctionExpression"
+          ) return;
+
+          const ancestors = ancestryMap.get(node._id!)!;
+          const declaration = ancestors.at(-2) as VariableDeclaration;
+          const container = ancestors.at(-3);
+          if (
+            container?.type === "ExportNamedDeclaration" ||
+            container?.type === "ForStatement" ||
+            container?.type === "ForInStatement" ||
+            container?.type === "ForOfStatement"
+          ) return;
+
           const scope = getScope(node.id);
           let def: ReturnType<typeof findVariable>;
           try {
-            def = findVariable(scope!, node.id as Identifier);
+            def = findVariable(scope!, node.id);
           } catch {
             return;
           }
-          if (def?.references?.every((r) => !r.isRead())) {
-            // yes, we can remove it
-            const parent = ancestryMap.get((node as any)._id)!.at(-2)!;
-            if (parent.type === "VariableDeclaration") {
-              // parent is the declaration, we need to remove this from the declarations list
-              (parent as VariableDeclaration).declarations = (
-                parent as VariableDeclaration
-              ).declarations.filter((d) => d !== node);
-              // remove empty declarations
-              if ((parent as VariableDeclaration).declarations.length === 0) {
-                Object.assign(parent, {
-                  type: "EmptyStatement",
-                  start: 0,
-                  end: 0,
-                });
-              }
-            } else {
-              // byebye!
-              Object.assign(node, {
+          if (def?.references.every((r) => r.init && r.isWriteOnly())) {
+            declaration.declarations = declaration.declarations.filter((d) => d !== node);
+            if (declaration.declarations.length === 0) {
+              Object.assign(declaration, {
                 type: "EmptyStatement",
                 start: 0,
                 end: 0,
@@ -50,12 +52,18 @@ export const removeUnusedDeclarations = (): Plugin => ({
           }
         },
         FunctionDeclaration(node) {
-          const scope = getScope(node.id!);
-          const def = findVariable(scope!, node.id as Identifier);
+          const parent = ancestryMap.get(node._id!)?.at(-2);
+          if (
+            !node.id ||
+            parent?.type === "ExportNamedDeclaration" ||
+            parent?.type === "ExportDefaultDeclaration"
+          ) return;
+
+          const scope = getScope(node.id);
+          const def = findVariable(scope!, node.id);
           if (
             def?.references?.every(
               (r) =>
-                !r.isRead() ||
                 ancestryMap
                   .get((r.identifier as Identifier)._id!)
                   ?.slice(0, -1)
