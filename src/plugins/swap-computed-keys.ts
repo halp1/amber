@@ -12,7 +12,7 @@ export const swapComputedKeys = (): Plugin => ({
           typeof node.key.value === "string"
         ) {
           const name = node.key.value;
-          // some sort of chatgpt generated regex that works
+          if (name === "constructor" || (node.static && name === "prototype")) return;
           if (/^[A-Za-z_$][0-9A-Za-z_$]*$/.test(name)) {
             node.key = { type: "Identifier", name, start: 0, end: 0 };
             node.computed = false;
@@ -26,7 +26,7 @@ export const swapComputedKeys = (): Plugin => ({
           typeof node.key.value === "string"
         ) {
           const name = node.key.value;
-          // some sort of chatgpt generated regex that works
+          if (name === (node.static ? "prototype" : "constructor")) return;
           if (/^[A-Za-z_$][0-9A-Za-z_$]*$/.test(name)) {
             node.key = { type: "Identifier", name, start: 0, end: 0 };
             node.computed = false;
