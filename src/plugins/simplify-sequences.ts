@@ -1,33 +1,25 @@
 import * as walk from "acorn-walk";
 import type { Plugin } from "..";
-import { generate } from "astring";
 
 export const simplifySequences = (): Plugin => ({
   name: "Simplify Sequences",
   apply({ ast }) {
-    walk.simple(ast as any, {
-      SequenceExpression(node) {
+    walk.ancestor(ast as any, {
+      SequenceExpression(node, _state, ancestors) {
+        const result = node.expressions.at(-1);
+        if (result?.type !== "BinaryExpression" && result?.type !== "Literal")
+          return;
+        if (!node.expressions.slice(0, -1).every((expr) => expr.type === "Literal"))
+          return;
+
+        // A bare string expression can become a directive in the generated source.
         if (
-          (node.expressions
-            .slice(0, node.expressions.length - 1)
-            .every((expr) => expr.type === "AssignmentExpression") &&
-            node.expressions.at(-1)?.type === "Literal") ||
-          (node.expressions.at(-1)?.type === "BinaryExpression" &&
-            !(() => {
-              try {
-                walk.full(node, (node) => {
-                  if (node.type === "CallExpression") {
-                    throw new Error("Invalid node type");
-                  }
-                });
-              } catch {
-                return true;
-              }
-              return false;
-            })())
-        ) {
-          Object.assign(node, node.expressions.at(-1));
-        }
+          result.type === "Literal" &&
+          typeof result.value === "string" &&
+          ancestors.at(-2)?.type === "ExpressionStatement"
+        ) return;
+
+        Object.assign(node, result);
       },
     });
   },
