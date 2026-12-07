@@ -61,7 +61,7 @@ export const deobfuscate = async (options: {
 
   let refresh = (_ast = ast) => {
     ast = input.ast = _ast;
-    scopeManager = analyze(
+    input.scopeManager = scopeManager = analyze(
       _ast as any,
       options.parseConfig ??
         ({
